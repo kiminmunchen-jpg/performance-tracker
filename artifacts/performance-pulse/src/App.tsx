@@ -329,6 +329,9 @@ function generateInsight(kpis: KPIs, segments: SegmentRow[], summaryType: "manag
   const fx = (n: number | null) => n !== null ? n.toFixed(2) + "x" : "N/A";
   const fd = (n: number | null, d = 2) => n !== null ? n.toFixed(d) : "N/A";
 
+  // Aggregate device rows → one row per market+campaign before analysis
+  segments = aggregateSegments(segments, kpis.cpc ?? 0, kpis.cpa ?? 0);
+
   const critSegs = segments.filter(s => s.status === "Critical");
   const warnSegs = segments.filter(s => s.status === "Warning");
   const strongSegs = segments.filter(s => s.status === "Strong");
@@ -343,13 +346,13 @@ function generateInsight(kpis: KPIs, segments: SegmentRow[], summaryType: "manag
     alerts.push(`Overall portfolio scores ${overallStatus} at ${overallScore}, but ${critSegs.length} segment${critSegs.length > 1 ? "s are" : " is"} Critical and require immediate attention before drawing conclusions about overall health.`);
   }
   for (const s of critSegs) {
-    const label = `${s.market} / ${s.campaign} (${s.device})`;
+    const label = `${s.market} / ${s.campaign}`;
     if (s.profit < 0 && (s.roas ?? 0) < 1) alerts.push(`${label} — ROAS ${fx(s.roas)} (below break-even 1.0x), CPA ${f(s.cpa, 0)}, loss of ${f(s.profit, 0)}.`);
     else if ((s.cvr ?? 0) < 0.01) alerts.push(`${label} — CVR ${fp(s.cvr)} (critically low), ${s.clicks.toLocaleString()} clicks with only ${s.conversions} conversions.`);
     else alerts.push(`${label} — Pulse Score ${s.pulseScore}/100, profit ${f(s.profit, 0)}, ROAS ${fx(s.roas)}.`);
   }
   for (const s of warnSegs) {
-    const label = `${s.market} / ${s.campaign} (${s.device})`;
+    const label = `${s.market} / ${s.campaign}`;
     alerts.push(`${label} — CVR ${fp(s.cvr)}, ROAS ${fx(s.roas)}, profit ${f(s.profit, 0)}. Monitoring required.`);
   }
 
@@ -360,7 +363,7 @@ function generateInsight(kpis: KPIs, segments: SegmentRow[], summaryType: "manag
     "Search Results":["Clearer offer cards with key benefits front-loaded", "Trust signals (rating count, reviews) on each listing card", "Test sorting logic: popularity vs. price vs. relevance", "Reduce competing CTAs — one clear action per card"],
   };
   const weakFunnelSteps = [...new Set([...critSegs, ...warnSegs].map(s => {
-    const rows_for_seg = DEMO_DATA.filter(r => r.market === s.market && r.campaign === s.campaign && r.device === s.device);
+    const rows_for_seg = DEMO_DATA.filter(r => r.market === s.market && r.campaign === s.campaign);
     return [...new Set(rows_for_seg.map(r => r.funnelStep))];
   }).flat())];
   const allFunnelSteps = weakFunnelSteps.length > 0 ? weakFunnelSteps : funnelSteps;
@@ -379,12 +382,50 @@ function generateInsight(kpis: KPIs, segments: SegmentRow[], summaryType: "manag
   }
 
   const mostBrokenSeg = critSegs[0] ?? warnSegs[0];
-  const executive = mostBrokenSeg ? `${mostBrokenSeg.market} ${mostBrokenSeg.campaign} (${mostBrokenSeg.device}): ROAS ${fx(mostBrokenSeg.roas)} against minimum viable threshold of 1.0x. CPA is ${f(mostBrokenSeg.cpa, 0)} against portfolio average of ${f(avgPortfolioCPA, 0)}. CVR ${fp(mostBrokenSeg.cvr)}. Pulse Score ${mostBrokenSeg.pulseScore}/100. Check bid strategy, audience alignment, and whether destination margin supports this channel.` : `Portfolio KPI summary: ROAS ${fx(kpis.roas)}, CVR ${fp(kpis.cvr)}, CPA ${f(kpis.cpa, 0)}, CTR ${fp(kpis.ctr)}, CPC ${f(kpis.cpc, 2)}, Profit ${f(kpis.profit, 0)}, Margin ${fp(kpis.profitMargin)}. Pulse ${overallScore}/100 — ${overallStatus}.`;
+  const executive = mostBrokenSeg ? `${mostBrokenSeg.market} / ${mostBrokenSeg.campaign}: ROAS ${fx(mostBrokenSeg.roas)} against minimum viable threshold of 1.0x. CPA is ${f(mostBrokenSeg.cpa, 0)}. CVR ${fp(mostBrokenSeg.cvr)}. Pulse Score ${mostBrokenSeg.pulseScore}/100. Check bid strategy, audience alignment, and whether destination margin supports this channel.` : `Portfolio KPI summary: ROAS ${fx(kpis.roas)}, CVR ${fp(kpis.cvr)}, CPA ${f(kpis.cpa, 0)}, CTR ${fp(kpis.ctr)}, CPC ${f(kpis.cpc, 2)}, Profit ${f(kpis.profit, 0)}, Margin ${fp(kpis.profitMargin)}. Pulse ${overallScore}/100 — ${overallStatus}.`;
   const diagnosis = critSegs.length > 0 ? `Primary pattern: ${critSegs.length > 1 ? "multiple segments with" : "single segment with"} ROAS below 1.0x and negative profit. ${critSegs.map(s => `${s.market} ${s.campaign}: ROAS ${fx(s.roas)}, CPA ${f(s.cpa, 0)}, CVR ${fp(s.cvr)}, clicks ${s.clicks.toLocaleString()}, conversions ${s.conversions}`).join("; ")}.` : (kpis.cvr ?? 0) < 0.02 ? `Primary pattern: funnel leak below click-to-conversion. Portfolio CVR at ${fp(kpis.cvr)} — threshold for viable performance is 2%, optimal is 4%+. ${warnSegs.length > 0 ? `Warning segments dragging: ${warnSegs.map(s => `${s.market} ${s.campaign} CVR ${fp(s.cvr)}`).join(", ")}.` : ""}` : `No critical KPI failures detected. Highest-risk metric: ${(kpis.roas ?? 0) < 2 ? `ROAS at ${fx(kpis.roas)} — below 2x efficiency threshold` : `CPA at ${f(kpis.cpa, 0)} — monitor for upward drift`}.`;
   const causes = [critSegs.length > 0 ? `ROAS failure: revenue per conversion (${f(kpis.revenue / Math.max(kpis.conversions, 1), 0)}) is below CPA (${f(avgPortfolioCPA, 0)}) on critical segments — the product margin may not support this channel at current CPCs.` : `No ROAS failures at portfolio level — issue is efficiency drag from borderline segments.`, (kpis.cvr ?? 0) < 0.03 ? `CVR at ${fp(kpis.cvr)} — check landing page relevance score, form friction, and whether ad creative matches destination copy. A/B test required on funnel entry point.` : `CVR at ${fp(kpis.cvr)} — above minimum threshold. Optimise towards 4%+ via landing page iteration.`, critSegs.length > 0 ? `CPA on Critical segments (${critSegs.map(s => `${s.market}: ${f(s.cpa, 0)}`).join(", ")}) is ${critSegs[0]?.cpa && avgPortfolioCPA > 0 ? ((critSegs[0].cpa / avgPortfolioCPA) * 100 - 100).toFixed(0) + "% above" : "well above"} the portfolio average of ${f(avgPortfolioCPA, 0)}.` : `CPA ${f(avgPortfolioCPA, 0)} is within an acceptable range — focus on holding this while scaling volume.`];
   const actions = [critSegs.length > 0 ? `Pause ${critSegs.map(s => `${s.market} ${s.campaign}`).join(" and ")} — ROAS is ${critSegs.map(s => fx(s.roas)).join("/")} against minimum 1.0x threshold. No amount of optimisation justifies continued spend at this loss rate.` : null, `Run device-level segmentation audit — check if ROAS and CVR gaps are concentrated in Mobile or Desktop to identify whether bid adjustments by device would recover efficiency.`, critSegs.length > 0 ? `Switch Critical segments from manual CPC to target ROAS (tROAS) bidding at 1.5x minimum before re-enabling — this sets an economic floor and prevents continued loss accumulation.` : `Test 20% budget uplift on ${strongSegs.length > 0 ? strongSegs.map(s => `${s.market} ${s.campaign}`).join(", ") : "strongest segments"} — measure CPA drift over 7 days before full reallocation.`, `Isolate the ${mostBrokenSeg ? fp(mostBrokenSeg.cvr) + " CVR" : "lowest CVR"} segment for a dedicated funnel audit — map every step from ad click to conversion and identify the highest drop-off point.`, `Set automated alerts: CPA > ${f((avgPortfolioCPA || 30) * 1.3, 0)}, ROAS < 1.5x, CVR < ${fp((kpis.cvr ?? 0.015) * 0.75)}. Check daily for the next 14 days during any bid strategy changes.`].filter(Boolean) as string[];
   const risks = [`${critSegs.length > 0 ? `Critical segments (${critSegs.map(s => `${s.market} ${s.campaign}`).join(", ")}) have CPA of ${critSegs.map(s => f(s.cpa, 0)).join("/")} against portfolio average ${f(avgPortfolioCPA, 0)} — if volume scales, losses compound non-linearly.` : `ROAS at ${fx(kpis.roas)} — any CPC increase above 15% risks pushing borderline segments below break-even.`}`, `CVR of ${fp(kpis.cvr)} leaves limited headroom. If traffic quality degrades (broader targeting, new geos, lookalike fatigue), CVR will drop and CPA will spike simultaneously.`, `Monitor bid inflation — if competitors increase spend in ${critSegs.length > 0 ? critSegs.map(s => s.market).join("/") : "key markets"}, CPCs will rise and efficiency will deteriorate further. Set weekly CPC benchmarks by market.`];
   return { alerts, executive, diagnosis, causes, actions, abTests, risks, hasAlerts };
+}
+
+// ─── Segment Aggregator ───────────────────────────────────────────────────────
+// Collapses device-split rows (Desktop + Mobile) into a single row per
+// market+campaign combination before any analysis or prompt generation.
+// This prevents the same campaign from appearing twice in diagnostics.
+
+function aggregateSegments(segments: SegmentRow[], gCPC: number, gCPA: number): SegmentRow[] {
+  const map = new Map<string, { impressions: number; clicks: number; cost: number; conversions: number; revenue: number; profit: number }>();
+  for (const s of segments) {
+    const key = `${s.market}||${s.campaign}`;
+    const cur = map.get(key) ?? { impressions: 0, clicks: 0, cost: 0, conversions: 0, revenue: 0, profit: 0 };
+    cur.impressions += s.impressions;
+    cur.clicks      += s.clicks;
+    cur.cost        += s.cost;
+    cur.conversions += s.conversions;
+    cur.revenue     += s.revenue;
+    cur.profit      += s.profit;
+    map.set(key, cur);
+  }
+  const result: SegmentRow[] = [];
+  for (const [key, t] of map) {
+    const [market, campaign] = key.split("||");
+    const k: KPIs = {
+      impressions: t.impressions, clicks: t.clicks, cost: t.cost,
+      conversions: t.conversions, revenue: t.revenue, profit: t.profit,
+      ctr:         t.impressions > 0 ? t.clicks      / t.impressions : null,
+      cpc:         t.clicks      > 0 ? t.cost        / t.clicks      : null,
+      cvr:         t.clicks      > 0 ? t.conversions / t.clicks      : null,
+      cpa:         t.conversions > 0 ? t.cost        / t.conversions : null,
+      roas:        t.cost        > 0 ? t.revenue     / t.cost        : null,
+      profitMargin:t.revenue     > 0 ? t.profit      / t.revenue     : null,
+      profitPerConv: t.conversions > 0 ? t.profit    / t.conversions : null,
+    };
+    const pulseScore = calcPulseScore(k, gCPC, gCPA);
+    result.push({ ...k, market: market!, campaign: campaign!, device: "All", pulseScore, status: pulseStatus(pulseScore) });
+  }
+  return result;
 }
 
 // ─── AI Prompt Builder ────────────────────────────────────────────────────────
@@ -405,11 +446,13 @@ function buildInsightPrompt(
   const fp = (n: number | null) => n !== null ? (n * 100).toFixed(1) + "%" : "N/A";
   const fx = (n: number | null) => n !== null ? n.toFixed(2) + "x" : "N/A";
 
-  const sortedSegs = [...segments].sort((a, b) => a.pulseScore - b.pulseScore);
-  const markets    = [...new Set(segments.map(s => s.market))];
+  // Aggregate device rows before building the prompt — each market+campaign appears once
+  const aggSegs    = aggregateSegments(segments, kpis.cpc ?? 0, kpis.cpa ?? 0);
+  const sortedSegs = [...aggSegs].sort((a, b) => a.pulseScore - b.pulseScore);
+  const markets    = [...new Set(aggSegs.map(s => s.market))];
 
   const segLines = sortedSegs.map(s =>
-    `- ${s.market} / ${s.campaign} (${s.device}): Spend ${f(s.cost)}, CVR ${fp(s.cvr)}, ROAS ${fx(s.roas)}, Profit ${f(s.profit)}, Pulse ${s.pulseScore}/100, Status: ${s.status}`
+    `- ${s.market} / ${s.campaign}: Spend ${f(s.cost)}, CVR ${fp(s.cvr)}, ROAS ${fx(s.roas)}, Profit ${f(s.profit)}, Pulse ${s.pulseScore}/100, Status: ${s.status}`
   ).join("\n");
 
   const patLines = patterns.length > 0
@@ -425,7 +468,7 @@ function buildInsightPrompt(
     `- Total spend: ${f(kpis.cost)}, Revenue: ${f(kpis.revenue)}, Profit: ${f(kpis.profit)}`,
     `- ROAS: ${fx(kpis.roas)}, CVR: ${fp(kpis.cvr)}, CPA: ${f(kpis.cpa)}, CTR: ${fp(kpis.ctr)}`,
     `- Pulse Score: ${score}/100 (${pulseStatus(score)})`,
-    `- Markets: ${markets.join(", ")} | Segments: ${segments.length}`,
+    `- Markets: ${markets.join(", ")} | Campaigns: ${aggSegs.length}`,
     ``,
     `SEGMENT BREAKDOWN (sorted by Pulse Score ascending — worst first)`,
     segLines,
@@ -448,6 +491,10 @@ function buildInsightPrompt(
     `RISKS TO WATCH:`,
     ``,
     `Under each header write the content. Use bullet points starting with - for lists. Keep each section focused and practical.`,
+    ``,
+    `CRITICAL RULES:`,
+    `1. LIKELY CAUSES: Every number you cite must come from the specific segment being diagnosed in that bullet. Never place a portfolio-level figure (e.g. portfolio CVR, portfolio CPA) in the same sentence as a segment-level figure. If you need to contrast, use a separate sentence.`,
+    `2. RECOMMENDED ACTIONS: Name each campaign exactly once, regardless of how many device rows it has in the data. Do not write "DE / Competitor Bidding (Desktop)" and "DE / Competitor Bidding (Mobile)" as separate items — they are already aggregated. Reference the campaign name only.`,
   ].join("\n");
 
   return { systemPrompt: SYSTEM_PROMPT, userPrompt };
