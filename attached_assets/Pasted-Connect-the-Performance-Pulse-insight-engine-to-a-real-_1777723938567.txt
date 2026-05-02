@@ -1,0 +1,137 @@
+Connect the Performance Pulse insight engine to a real 
+AI API. The API is OpenAI-compatible.
+
+Base URL: https://api.anyapi.ai/v1
+Endpoint: https://api.anyapi.ai/v1/chat/completions
+Auth: Bearer token using the secret ANYAPI_API_KEY
+Model: use the secret ANYAPI_VISION_MODEL
+
+The API call format is standard OpenAI:
+
+fetch('https://api.anyapi.ai/v1/chat/completions', {
+  method: 'POST',
+  headers: {
+    'Authorization': `Bearer ${process.env.ANYAPI_API_KEY}`,
+    'Content-Type': 'application/json'
+  },
+  body: JSON.stringify({
+    model: process.env.ANYAPI_VISION_MODEL,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt }
+    ],
+    max_tokens: 1200,
+    temperature: 0.3
+  })
+})
+
+Since this is a React frontend and the API key cannot 
+be exposed in the browser, create a simple backend 
+proxy endpoint.
+
+If the project uses Vite, add a simple Express server 
+file server.js at the root that:
+- Serves the Vite frontend in production
+- Exposes a POST endpoint at /api/insights
+- Receives { kpis, patterns, summaryType } in the 
+  request body
+- Calls the AnyAPI endpoint server-side using 
+  the secret key
+- Returns the AI response text to the frontend
+
+If the project already has a backend or uses Replit's 
+built-in server capability, use that instead.
+
+The frontend insight engine should:
+- POST to /api/insights with the calculated KPIs, 
+  detected patterns, and summaryType
+- Show a loading state: "Analysing campaign data..." 
+  with a pulse animation while waiting
+- Render the returned AI text in the insight panel 
+  sections
+- Fall back to the existing simulated engine if the 
+  API call fails or times out after 15 seconds
+- Show a green dot + "AI Analysis" label when using 
+  real AI
+- Show a grey dot + "Offline Analysis" label when 
+  using the simulated fallback
+
+Create a buildInsightPrompt(kpis, patterns, summaryType) 
+function that constructs the prompt sent to the AI.
+
+System prompt:
+"You are a senior performance marketing analyst with 
+deep expertise in paid search, CRO, and funnel 
+optimisation. You diagnose campaign data and give 
+direct, specific, actionable recommendations. You 
+always reference actual numbers. You never give 
+generic advice. You flag critical and underperforming 
+segments first, even when the overall portfolio score 
+looks healthy."
+
+User prompt should include:
+
+PORTFOLIO OVERVIEW
+- Total spend, revenue, profit, ROAS, CVR, Pulse Score
+- Number of markets, campaigns, rows analysed
+
+SEGMENT BREAKDOWN
+- For each segment: market, campaign, device, spend, 
+  CVR, ROAS, profit, Pulse Score, status
+- Sort by Pulse Score ascending so worst performers 
+  appear first
+
+DETECTED PATTERNS
+- List each detected pattern name and the segments 
+  that triggered it
+
+SUMMARY TYPE INSTRUCTION
+If Manager:
+"Write as if briefing a Head of Marketing who has 
+3 minutes. No KPI acronyms unless explained. Focus 
+on: financial risk, scaling decisions, what to do 
+today. Use plain business language."
+
+If Specialist:
+"Write for a performance marketer who will act on 
+this immediately. Include specific KPI values, 
+what threshold they should be at, which segments 
+to prioritise, and exactly what to test or change."
+
+OUTPUT FORMAT INSTRUCTION
+Structure your response with these exact section 
+headers on their own lines so the frontend can 
+parse them:
+
+ALERTS:
+EXECUTIVE SUMMARY:
+MAIN DIAGNOSIS:
+LIKELY CAUSES:
+RECOMMENDED ACTIONS:
+SUGGESTED AB TESTS:
+RISKS TO WATCH:
+
+Under each header write the content. Use bullet 
+points starting with - for lists. Keep each section 
+focused and practical.
+
+After building the prompt function, update the 
+insight panel frontend to parse the returned text 
+by these section headers and render each section 
+in its own card, the same way the simulated engine 
+currently renders sections.
+
+Make sure the Manager and Specialist toggle actually 
+sends a different prompt to the AI and re-fetches 
+the insight when toggled — not just reformats 
+the same response.
+
+Add a small "Regenerate" button in the insight panel 
+that re-calls the API with the same data. Useful for 
+showing slightly varied analysis.
+
+Keep the existing simulated insight engine completely 
+intact as a fallback. Never delete it.
+
+Do not expose the API key anywhere in frontend code 
+or console logs.
