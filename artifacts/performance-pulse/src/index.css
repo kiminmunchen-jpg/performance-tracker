@@ -4,96 +4,123 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --color-background: hsl(var(--background));
-  --color-foreground: hsl(var(--foreground));
-  --color-border: hsl(var(--border));
-  --color-input: hsl(var(--input));
-  --color-ring: hsl(var(--ring));
-  --color-card: hsl(var(--card));
-  --color-card-foreground: hsl(var(--card-foreground));
-  --color-popover: hsl(var(--popover));
-  --color-popover-foreground: hsl(var(--popover-foreground));
-  --color-primary: hsl(var(--primary));
-  --color-primary-foreground: hsl(var(--primary-foreground));
-  --color-secondary: hsl(var(--secondary));
-  --color-secondary-foreground: hsl(var(--secondary-foreground));
-  --color-muted: hsl(var(--muted));
-  --color-muted-foreground: hsl(var(--muted-foreground));
-  --color-accent: hsl(var(--accent));
-  --color-accent-foreground: hsl(var(--accent-foreground));
-  --color-destructive: hsl(var(--destructive));
-  --color-destructive-foreground: hsl(var(--destructive-foreground));
-  --color-chart-1: hsl(var(--chart-1));
-  --color-chart-2: hsl(var(--chart-2));
-  --color-chart-3: hsl(var(--chart-3));
-  --color-chart-4: hsl(var(--chart-4));
-  --color-chart-5: hsl(var(--chart-5));
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
   --font-sans: var(--app-font-sans);
   --font-mono: var(--app-font-mono);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 3px);
+  --radius-md: calc(var(--radius) - 1px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
 }
 
+/* Version B — Editorial Dark / Finance Terminal */
 :root {
-  --background: 222 47% 11%;
-  --foreground: 213 31% 91%;
-  --border: 216 34% 17%;
-  --card: 223 39% 15%;
-  --card-foreground: 213 31% 91%;
-  --popover: 223 39% 15%;
-  --popover-foreground: 213 31% 91%;
-  --primary: 217 91% 60%;
-  --primary-foreground: 222 47% 11%;
-  --secondary: 215 25% 27%;
-  --secondary-foreground: 213 31% 91%;
-  --muted: 215 25% 27%;
-  --muted-foreground: 215 20% 65%;
-  --accent: 215 25% 27%;
-  --accent-foreground: 213 31% 91%;
-  --destructive: 0 84% 60%;
-  --destructive-foreground: 210 40% 98%;
-  --input: 215 25% 27%;
-  --ring: 217 91% 60%;
-  --chart-1: 217 91% 60%;
-  --chart-2: 142 71% 45%;
-  --chart-3: 38 92% 50%;
-  --chart-4: 280 65% 60%;
-  --chart-5: 340 82% 52%;
+  --background: #0A0A0F;
+  --foreground: #F0EEE8;
+  --border: #1E1E2E;
+  --card: #111118;
+  --card-foreground: #F0EEE8;
+  --primary: #C8A050;
+  --primary-foreground: #0A0A0F;
+  --secondary: #16161F;
+  --secondary-foreground: #F0EEE8;
+  --muted: #16161F;
+  --muted-foreground: #6B6980;
+  --accent: #4A9EFF;
+  --accent-foreground: #0A0A0F;
+  --destructive: #EF4444;
+  --destructive-foreground: #F0EEE8;
+  --input: #1E1E2E;
+  --ring: #C8A050;
+  --color-strong: #4ADE80;
+  --color-warning: #F59E0B;
+  --color-critical: #EF4444;
+  --color-good: #4A9EFF;
+  --color-gold: #C8A050;
+  --color-blue: #4A9EFF;
   --app-font-sans: 'Inter', system-ui, -apple-system, sans-serif;
-  --app-font-mono: 'JetBrains Mono', 'Fira Code', monospace;
-  --radius: 0.625rem;
+  --app-font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, monospace;
+  --radius: 0.5rem;
 }
 
+/* Light mode (minimal — not the focus) */
 .light {
-  --background: 210 40% 98%;
-  --foreground: 222 47% 11%;
-  --border: 214 32% 91%;
-  --card: 0 0% 100%;
-  --card-foreground: 222 47% 11%;
-  --popover: 0 0% 100%;
-  --popover-foreground: 222 47% 11%;
-  --primary: 217 91% 60%;
-  --primary-foreground: 210 40% 98%;
-  --secondary: 210 40% 96%;
-  --secondary-foreground: 222 47% 11%;
-  --muted: 210 40% 96%;
-  --muted-foreground: 215 16% 47%;
-  --accent: 210 40% 96%;
-  --accent-foreground: 222 47% 11%;
-  --destructive: 0 84% 60%;
-  --destructive-foreground: 210 40% 98%;
-  --input: 214 32% 91%;
-  --ring: 217 91% 60%;
-  --chart-1: 217 91% 60%;
-  --chart-2: 142 71% 45%;
-  --chart-3: 38 92% 50%;
-  --chart-4: 280 65% 60%;
-  --chart-5: 340 82% 52%;
+  --background: #F8F7F5;
+  --foreground: #111118;
+  --border: #E0DDD8;
+  --card: #FFFFFF;
+  --card-foreground: #111118;
+  --primary: #B8903A;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F0EDE8;
+  --secondary-foreground: #111118;
+  --muted: #F0EDE8;
+  --muted-foreground: #7A7870;
+  --accent: #2A7ED8;
+  --accent-foreground: #FFFFFF;
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --input: #E0DDD8;
+  --ring: #B8903A;
 }
 
 @layer base {
   * { @apply border-border; }
-  body { @apply font-sans antialiased bg-background text-foreground; }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--app-font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Monospace utility for KPI numbers */
+.font-terminal {
+  font-family: var(--app-font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+/* Gold left border accent */
+.border-l-gold {
+  border-left: 2px solid var(--color-gold);
+}
+
+/* Gold bullet list */
+.gold-bullets li::before {
+  content: '▸';
+  color: var(--color-gold);
+  margin-right: 0.5em;
+  font-size: 0.75em;
+}
+
+/* Subtle zebra stripe */
+.zebra-even { background-color: #0E0E16; }
+.zebra-odd  { background-color: #111118; }
+
+/* Status badge outlined */
+.badge-strong   { border: 1px solid #4ADE80; color: #4ADE80; }
+.badge-good     { border: 1px solid #4A9EFF; color: #4A9EFF; }
+.badge-warning  { border: 1px solid #F59E0B; color: #F59E0B; }
+.badge-critical { border: 1px solid #EF4444; color: #EF4444; }
+
+/* Grid chart transparent */
+.recharts-cartesian-grid-horizontal line,
+.recharts-cartesian-grid-vertical line {
+  stroke: rgba(255,255,255,0.04) !important;
 }

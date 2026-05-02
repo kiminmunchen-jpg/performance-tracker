@@ -1,0 +1,73 @@
+Rewrite the insight engine logic in insightEngine.js (or wherever 
+the insight generation lives). The current version reads the 
+aggregate Pulse Score and generates generic text. It needs to work 
+like an experienced performance marketer actually reading the data.
+
+New logic rules:
+
+1. ALWAYS surface Critical and Warning segments first, regardless 
+of overall score. If overall score is Strong but segments are 
+Critical, the opening line must flag this contradiction explicitly.
+
+Example:
+"Overall portfolio scores Strong at 91, but 2 segments are 
+Critical and require immediate attention before drawing 
+conclusions about overall health."
+
+2. Reference actual numbers in every sentence. Never write 
+"ROAS is healthy." Write "ROAS is 2.46x across the portfolio, 
+though DE Competitor Bidding is running at 0.49x — below the 
+break-even threshold."
+
+3. Structure the insight panel as:
+
+ALERTS (always show if any Critical or Warning segments exist)
+- List each Critical/Warning segment with its key problem KPI 
+  and value
+
+EXECUTIVE SUMMARY (2-3 sentences, portfolio level)
+- Overall score and what is driving it
+- Biggest risk or opportunity in the data
+- One decision the reader should make today
+
+MAIN DIAGNOSIS (the primary pattern detected)
+- Name the pattern
+- Reference the specific segments and KPIs that triggered it
+
+LIKELY CAUSES (3 bullet points max, specific to the data)
+
+RECOMMENDED ACTIONS (proper bullet list, not inline prose)
+- Each action on its own line
+- Start with the highest-priority action (usually the 
+  Critical segment)
+- Be specific: "Pause DE Competitor Bidding until ROAS 
+  recovers above 1.0" not "Review underperforming segments"
+
+SUGGESTED A/B TESTS (based on funnelStep of weakest segments)
+
+RISKS TO WATCH (2-3 bullet points)
+
+4. Manager toggle: Remove all KPI abbreviations. Write for 
+someone reading between meetings. Focus on: should we scale, 
+should we pause, what is the financial risk, what decision 
+needs to be made today.
+
+Example Manager tone:
+"Two campaigns are actively losing money. DE and DK combined 
+are generating -€5,696 in losses. This needs to be addressed 
+before increasing overall budget, regardless of how well the 
+other campaigns are performing."
+
+5. Specialist toggle: Lead with the KPI that is most broken. 
+Name the segment, the KPI value, what threshold it should be 
+at, and what to check first.
+
+Example Specialist tone:
+"DE Competitor Bidding: ROAS 0.49x against a minimum viable 
+threshold of 1.0x. CPA is €202 against a portfolio average 
+of €26. Check bid strategy, competitor pricing pressure, and 
+whether the destination margin supports this channel at all."
+
+6. The Recommended Actions list must render as proper HTML 
+list items or line-separated items — not as a single paragraph 
+with numbered inline text.

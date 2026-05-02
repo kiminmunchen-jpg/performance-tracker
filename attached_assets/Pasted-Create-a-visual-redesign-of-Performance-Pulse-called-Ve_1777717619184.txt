@@ -1,0 +1,66 @@
+Create a visual redesign of Performance Pulse called Version B. 
+Keep all logic identical. Only change the visual design.
+
+Design direction: editorial dark dashboard. Think finance terminal 
+meets luxury SaaS. Similar aesthetic to a Bloomberg terminal 
+crossed with Linear.app.
+
+Specific changes:
+
+COLOURS
+- Background: #0A0A0F (near black, slightly cool)
+- Card background: #111118
+- Border: #1E1E2E (subtle, cool-toned)
+- Primary accent: #C8A050 (warm gold — matches Kim's portfolio)
+- Secondary accent: #4A9EFF (cool blue for charts)
+- Strong: #4ADE80 (green)
+- Warning: #F59E0B (amber)  
+- Critical: #EF4444 (red)
+- Text primary: #F0EEE8 (warm off-white)
+- Text muted: #6B6980
+
+TYPOGRAPHY
+- Use font-mono for all KPI numbers (feels like a live terminal)
+- Use uppercase letter-spacing for all section labels
+- Keep body text in sans-serif
+
+CARDS
+- Thinner borders (0.5px), no fill shadows
+- Gold left border accent on the Pulse Score card
+- KPI values in larger monospace type
+- Sub-labels in small uppercase muted text
+
+CHARTS
+- Use #C8A050 gold as primary chart colour
+- Use #4A9EFF blue as secondary
+- Remove chart backgrounds, use transparent
+- Thinner grid lines
+
+INSIGHT PANEL
+- Give it a distinct treatment: slightly lighter background 
+  than cards (#16161F)
+- Gold left border on the Alerts block
+- Section headers in small gold uppercase caps
+- Render each recommended action as a proper list item 
+  with a gold bullet
+
+NAVIGATION
+- Thinner, more minimal top nav
+- Active state: gold underline, not filled button
+- Logo mark: keep the lightning bolt but make it gold
+
+SEGMENT TABLE
+- Zebra striping using #111118 and #0E0E16
+- Status badges: outlined style (coloured border + text, 
+  no fill) for a more refined look
+- Pulse Score shown as a small number in monospace, 
+  no progress bar needed
+
+LANDING SCREEN
+- Same layout but use gold as the accent colour throughout
+- Input method cards: gold border on hover
+- Tagline in a slightly larger italic serif font if possible
+
+This version should feel like something Kim would show to a 
+Head of Marketing at a fintech or scale-up — premium, 
+data-serious, and unmistaka
