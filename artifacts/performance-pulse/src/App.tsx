@@ -356,52 +356,100 @@ function buildInsightPrompt(
 // ─── AI Response Parser ───────────────────────────────────────────────────────
 
 function parseAIResponse(text: string): InsightSections {
-  const HEADERS = [
-    "ALERTS",
-    "EXECUTIVE SUMMARY",
-    "MAIN DIAGNOSIS",
-    "LIKELY CAUSES",
-    "RECOMMENDED ACTIONS",
-    "SUGGESTED AB TESTS",
-    "RISKS TO WATCH",
+  // Canonical section keys mapped from every alias the model might emit
+  const HEADER_MAP: [RegExp, string][] = [
+    [/^alerts?/i,                    "ALERTS"],
+    [/^executive(\s+summary)?/i,     "EXECUTIVE SUMMARY"],
+    [/^main\s+diagnosis/i,           "MAIN DIAGNOSIS"],
+    [/^diagnosis/i,                  "MAIN DIAGNOSIS"],
+    [/^(likely\s+)?causes?/i,        "LIKELY CAUSES"],
+    [/^root\s+causes?/i,             "LIKELY CAUSES"],
+    [/^recommended\s+actions?/i,     "RECOMMENDED ACTIONS"],
+    [/^recommendations?/i,           "RECOMMENDED ACTIONS"],
+    [/^actions?/i,                   "RECOMMENDED ACTIONS"],
+    [/^suggested\s+a\/?b\s+tests?/i, "SUGGESTED AB TESTS"],
+    [/^a\/?b\s+tests?/i,             "SUGGESTED AB TESTS"],
+    [/^risks?\s+to\s+watch/i,        "RISKS TO WATCH"],
+    [/^risks?/i,                     "RISKS TO WATCH"],
   ];
+
+  // Strip markdown noise so we can detect headers reliably
+  const stripMarkdown = (s: string) =>
+    s.trim()
+      .replace(/^\*{1,3}/, "").replace(/\*{1,3}$/, "")   // **bold**
+      .replace(/^_+/, "").replace(/_+$/, "")              // _italic_
+      .replace(/^#+\s*/, "")                              // ## Heading
+      .replace(/[:#\s]+$/, "")                            // trailing punctuation
+      .trim();
 
   const sections: Record<string, string[]> = {};
   let current = "";
 
-  for (const line of text.split("\n")) {
-    const trimmed = line.trim().toUpperCase().replace(/:$/, "");
-    const matched = HEADERS.find(h => trimmed === h || trimmed.startsWith(h + ":"));
-    if (matched) {
-      current = matched;
+  for (const raw of text.split("\n")) {
+    const candidate = stripMarkdown(raw);
+
+    let matchedKey = "";
+    for (const [re, key] of HEADER_MAP) {
+      if (re.test(candidate)) { matchedKey = key; break; }
+    }
+
+    if (matchedKey) {
+      current = matchedKey;
       if (!sections[current]) sections[current] = [];
-    } else if (current) {
-      sections[current] = [...(sections[current] ?? []), line];
+      // Capture any inline content sitting after the colon on the header line
+      const colonIdx = raw.indexOf(":");
+      if (colonIdx !== -1) {
+        const inline = raw.slice(colonIdx + 1).replace(/\*{1,3}/g, "").trim();
+        if (inline) sections[current].push(inline);
+      }
+    } else if (current && raw.trim()) {
+      sections[current].push(raw);
     }
   }
 
-  const getBullets = (key: string): string[] =>
-    (sections[key] ?? [])
-      .map(l => l.trim())
-      .filter(l => l.startsWith("-") || /^\d+\./.test(l))
-      .map(l => l.replace(/^[-\d.]+\s*/, "").trim())
+  // Extract items from a list section; fall back to every non-empty line if no bullets found
+  const getBullets = (key: string): string[] => {
+    const lines = (sections[key] ?? []).map(l =>
+      l.trim().replace(/^\*{1,3}/, "").replace(/\*{1,3}$/, "").trim()
+    ).filter(Boolean);
+    const bullets = lines
+      .filter(l => /^[-•*]|^\d+[.)]\s/.test(l))
+      .map(l => l.replace(/^[-•*]|^\d+[.)]\s*/, "").trim())
       .filter(Boolean);
+    return bullets.length > 0 ? bullets : lines;
+  };
 
+  // Join all lines into a single paragraph
   const getParagraph = (key: string): string =>
-    (sections[key] ?? []).map(l => l.trim()).filter(Boolean).join(" ").trim();
+    (sections[key] ?? [])
+      .map(l => l.trim().replace(/^\*{1,3}/, "").replace(/\*{1,3}$/, "").trim())
+      .filter(Boolean)
+      .join(" ")
+      .trim();
 
   const rawAlerts = getBullets("ALERTS");
   const alertPara = getParagraph("ALERTS");
   const allAlerts = rawAlerts.length > 0 ? rawAlerts : alertPara ? [alertPara] : [];
 
+  const executive = getParagraph("EXECUTIVE SUMMARY");
+  const diagnosis = getParagraph("MAIN DIAGNOSIS");
+  const causes    = getBullets("LIKELY CAUSES");
+  const actions   = getBullets("RECOMMENDED ACTIONS");
+  const risks     = getBullets("RISKS TO WATCH");
+
+  // Safety net: if nothing was parsed (model ignored the format), put the raw text in
+  // the executive summary so the user at least sees the AI response
+  const nothingParsed = !executive && !diagnosis && causes.length === 0 && actions.length === 0 && risks.length === 0 && allAlerts.length === 0;
+  const fallbackExecutive = nothingParsed ? text.trim().slice(0, 2000) : executive;
+
   return {
     alerts:    allAlerts,
-    executive: getParagraph("EXECUTIVE SUMMARY"),
-    diagnosis: getParagraph("MAIN DIAGNOSIS"),
-    causes:    getBullets("LIKELY CAUSES"),
-    actions:   getBullets("RECOMMENDED ACTIONS"),
+    executive: fallbackExecutive,
+    diagnosis,
+    causes,
+    actions,
     abTests:   getBullets("SUGGESTED AB TESTS"),
-    risks:     getBullets("RISKS TO WATCH"),
+    risks,
     hasAlerts: allAlerts.length > 0,
   };
 }

@@ -48,6 +48,8 @@ router.post("/insights", async (req: Request, res: Response) => {
 
     const json = await upstream.json() as { choices?: { message?: { content?: string } }[] };
     const text = json.choices?.[0]?.message?.content ?? "";
+    // Log the first 300 chars so we can verify the model's response format
+    req.log.info({ responsePreview: text.slice(0, 300) }, "AI response received");
     res.json({ text });
   } catch (err) {
     req.log.error({ err }, "AI API call failed");
