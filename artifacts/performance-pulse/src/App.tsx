@@ -7,7 +7,7 @@ import {
 import {
   Upload, Play, Plus, BarChart2, Brain, AlertTriangle, XCircle,
   Copy, Check, Filter, X, Zap, ArrowUpRight, ArrowDownRight, Minus,
-  RefreshCw, Database, Link, Mail, ChevronDown, ChevronUp, ArrowRight, Download,
+  RefreshCw, Database, Link, Mail, ChevronDown, ChevronUp, ArrowRight, Download, Settings2,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -1270,8 +1270,8 @@ export default function App() {
 
   if (view === "landing") {
     return (
-      <div className="min-h-screen flex flex-col items-center px-6 py-16" style={{ background: "var(--background)" }}>
-        <div className="max-w-3xl w-full space-y-14">
+      <div className="min-h-screen flex flex-col items-center px-4 sm:px-6 py-8 sm:py-16" style={{ background: "var(--background)" }}>
+        <div className="max-w-3xl w-full space-y-8 sm:space-y-14">
 
           {/* Hero */}
           <div className="text-center space-y-4">
@@ -1279,7 +1279,7 @@ export default function App() {
               style={{ borderColor: "#C8A050", color: "#C8A050", background: "rgba(200,160,80,0.06)" }}>
               <Zap className="w-3 h-3" /> AI-Assisted Diagnostics
             </div>
-            <h1 className="text-5xl font-extrabold tracking-tight" style={{ color: "var(--foreground)" }}>
+            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight" style={{ color: "var(--foreground)" }}>
               Performance<span style={{ color: "#C8A050" }}> Pulse</span>
             </h1>
             <p className="text-lg italic" style={{ color: "var(--muted-foreground)", fontFamily: "Georgia, serif" }}>
@@ -1289,16 +1289,16 @@ export default function App() {
           </div>
 
           {/* Input method cards */}
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
             {[
               { label:"Load Demo Data", sub:"5 markets · 5 campaigns", icon:<Play className="w-7 h-7" />, primary:true,  action:loadDemo },
               { label:"Upload CSV",     sub:"PapaParse powered",        icon:<Upload className="w-7 h-7" />, primary:false, action:() => fileRef.current?.click() },
               { label:"Manual Entry",   sub:"Add rows one by one",     icon:<Plus className="w-7 h-7" />,  primary:false, action:() => { setShowManual(true); setView("app"); setActiveTab("data"); } },
             ].map(({ label, sub, icon, primary, action }) => (
               <button key={label} onClick={action}
-                className="flex flex-col items-center gap-3 p-5 rounded-lg border transition-all hover:scale-[1.02]"
+                className="flex sm:flex-col items-center gap-4 sm:gap-3 p-4 sm:p-5 rounded-lg border transition-all hover:scale-[1.02] text-left sm:text-center"
                 style={{ background: primary ? "rgba(200,160,80,0.12)" : "var(--card)", borderColor: primary ? "#C8A050" : "var(--border)", color: primary ? "#C8A050" : "var(--foreground)" }}>
-                {icon}
+                <div className="flex-shrink-0">{icon}</div>
                 <div>
                   <div className="text-sm font-semibold">{label}</div>
                   <div className="text-xs mt-0.5" style={{ color:"var(--muted-foreground)" }}>{sub}</div>
@@ -1433,7 +1433,7 @@ export default function App() {
             </span>
           </button>
 
-          <nav className="flex items-center gap-6">
+          <nav className="hidden sm:flex items-center gap-6">
             {navItems.map(({ id, label }) => (
               <button key={id} onClick={() => setActiveTab(id)}
                 className="text-sm font-medium pb-3 pt-3 transition-colors relative"
@@ -1461,7 +1461,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-screen-xl mx-auto w-full px-5 py-6">
+      <main className="flex-1 max-w-screen-xl mx-auto w-full px-4 sm:px-5 pt-6 pb-24 sm:pb-6">
 
         {/* ── DASHBOARD ─────────────────────────────────────────────── */}
         {activeTab === "dashboard" && (
@@ -1475,7 +1475,7 @@ export default function App() {
                 { label:"Status",   val:filterStatus,   opts:["All","Strong","Good","Warning","Critical"], set:setFilterStatus },
               ].map(({ label, val, opts, set }) => (
                 <div key={label} className="flex items-center gap-1.5">
-                  <span className="text-xs uppercase tracking-wider" style={{ color:"var(--muted-foreground)" }}>{label}</span>
+                  <span className="hidden sm:block text-xs uppercase tracking-wider" style={{ color:"var(--muted-foreground)" }}>{label}</span>
                   <select value={val} onChange={e => set(e.target.value)} className="text-xs rounded px-2 py-1 focus:outline-none"
                     style={{ background:"var(--card)", border:"0.5px solid var(--border)", color:"var(--foreground)" }}>
                     {opts.map(o => <option key={o} value={o}>{o}</option>)}
@@ -1546,8 +1546,21 @@ export default function App() {
                     <table className="w-full text-xs">
                       <thead>
                         <tr style={{ borderBottom:"0.5px solid var(--border)" }}>
-                          {[{col:"market",label:"Market"},{col:"campaign",label:"Campaign"},{col:"device",label:"Device"},{col:"cost",label:"Spend"},{col:"clicks",label:"Clicks"},{col:"cvr",label:"CVR"},{col:"cpa",label:"CPA"},{col:"roas",label:"ROAS"},{col:"profit",label:"Profit"},{col:"pulseScore",label:"Pulse"},{col:"status",label:"Status"}].map(({ col, label }) => (
-                            <th key={col} onClick={() => handleSort(col)} className="px-3 py-2 text-left cursor-pointer uppercase tracking-wider font-medium"
+                          {[
+                            {col:"market",label:"Market"},
+                            {col:"campaign",label:"Campaign"},
+                            {col:"device",label:"Device",mob:true},
+                            {col:"cost",label:"Spend"},
+                            {col:"clicks",label:"Clicks",mob:true},
+                            {col:"cvr",label:"CVR",mob:true},
+                            {col:"cpa",label:"CPA",mob:true},
+                            {col:"roas",label:"ROAS"},
+                            {col:"profit",label:"Profit",mob:true},
+                            {col:"pulseScore",label:"Pulse"},
+                            {col:"status",label:"Status"},
+                          ].map(({ col, label, mob }) => (
+                            <th key={col} onClick={() => handleSort(col)}
+                              className={`px-3 py-2 text-left cursor-pointer uppercase tracking-wider font-medium${mob ? " hidden sm:table-cell" : ""}`}
                               style={{ color:sortCol===col?"#C8A050":"var(--muted-foreground)" }}>
                               {label}{sortCol===col?(sortDir==="desc"?" ↓":" ↑"):""}
                             </th>
@@ -1558,14 +1571,14 @@ export default function App() {
                         {segs.map((s, i) => (
                           <tr key={i} className={i%2===0?"zebra-even":"zebra-odd"} style={{ borderBottom:"0.5px solid var(--border)" }}>
                             <td className="px-3 py-2.5 font-medium">{s.market}</td>
-                            <td className="px-3 py-2.5 max-w-[130px] truncate" style={{ color:"var(--muted-foreground)" }}>{s.campaign}</td>
-                            <td className="px-3 py-2.5">{s.device}</td>
+                            <td className="px-3 py-2.5 max-w-[100px] sm:max-w-[130px] truncate" style={{ color:"var(--muted-foreground)" }}>{s.campaign}</td>
+                            <td className="px-3 py-2.5 hidden sm:table-cell">{s.device}</td>
                             <td className="px-3 py-2.5 font-terminal">{fmt(s.cost,sym)}</td>
-                            <td className="px-3 py-2.5 font-terminal">{s.clicks.toLocaleString()}</td>
-                            <td className="px-3 py-2.5 font-terminal font-semibold" style={{ color:s.cvr!==null&&s.cvr>=0.03?"#4ADE80":s.cvr!==null&&s.cvr<0.01?"#EF4444":"inherit" }}>{fmtPct(s.cvr)}</td>
-                            <td className="px-3 py-2.5 font-terminal">{fmt(s.cpa,sym,0)}</td>
+                            <td className="px-3 py-2.5 font-terminal hidden sm:table-cell">{s.clicks.toLocaleString()}</td>
+                            <td className="px-3 py-2.5 font-terminal font-semibold hidden sm:table-cell" style={{ color:s.cvr!==null&&s.cvr>=0.03?"#4ADE80":s.cvr!==null&&s.cvr<0.01?"#EF4444":"inherit" }}>{fmtPct(s.cvr)}</td>
+                            <td className="px-3 py-2.5 font-terminal hidden sm:table-cell">{fmt(s.cpa,sym,0)}</td>
                             <td className="px-3 py-2.5 font-terminal font-semibold" style={{ color:s.roas!==null&&s.roas>=2?"#4ADE80":s.roas!==null&&s.roas<1?"#EF4444":"inherit" }}>{fmtX(s.roas)}</td>
-                            <td className="px-3 py-2.5 font-terminal font-semibold" style={{ color:s.profit>=0?"#4ADE80":"#EF4444" }}>{fmt(s.profit,sym)}</td>
+                            <td className="px-3 py-2.5 font-terminal font-semibold hidden sm:table-cell" style={{ color:s.profit>=0?"#4ADE80":"#EF4444" }}>{fmt(s.profit,sym)}</td>
                             <td className="px-3 py-2.5 font-terminal font-bold" style={{ color:s.status==="Strong"?"#4ADE80":s.status==="Good"?"#4A9EFF":s.status==="Warning"?"#F59E0B":"#EF4444" }}>{s.pulseScore}</td>
                             <td className="px-3 py-2.5"><StatusBadge status={s.status} /></td>
                           </tr>
@@ -1583,7 +1596,7 @@ export default function App() {
         {/* ── DATA TAB ──────────────────────────────────────────────── */}
         {activeTab === "data" && (
           <div className="space-y-5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-semibold text-sm uppercase tracking-widest" style={{ color:"#C8A050" }}>Data Management</h2>
               <div className="flex gap-2">
                 <button onClick={() => fileRef.current?.click()}
@@ -1706,8 +1719,13 @@ export default function App() {
                 <table className="w-full text-xs">
                   <thead>
                     <tr style={{ borderBottom:"0.5px solid var(--border)" }}>
-                      {["Date","Market","Campaign","Device","Impressions","Clicks","Cost","Conversions","Revenue","Profit","Funnel Step"].map(h => (
-                        <th key={h} className="px-3 py-2 text-left uppercase tracking-wider font-medium whitespace-nowrap" style={{ color:"var(--muted-foreground)" }}>{h}</th>
+                      {[
+                        {h:"Date"},{h:"Market"},{h:"Campaign"},
+                        {h:"Device",mob:true},{h:"Impressions",mob:true},{h:"Clicks",mob:true},
+                        {h:"Cost"},{h:"Conversions"},{h:"Revenue",mob:true},
+                        {h:"Profit"},{h:"Funnel Step",mob:true},
+                      ].map(({h,mob}) => (
+                        <th key={h} className={`px-3 py-2 text-left uppercase tracking-wider font-medium whitespace-nowrap${mob?" hidden sm:table-cell":""}`} style={{ color:"var(--muted-foreground)" }}>{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -1716,15 +1734,15 @@ export default function App() {
                       <tr key={r.id||i} className={i%2===0?"zebra-even":"zebra-odd"} style={{ borderBottom:"0.5px solid var(--border)" }}>
                         <td className="px-3 py-2" style={{ color:"var(--muted-foreground)" }}>{r.date}</td>
                         <td className="px-3 py-2 font-medium">{r.market}</td>
-                        <td className="px-3 py-2 max-w-[120px] truncate" style={{ color:"var(--muted-foreground)" }}>{r.campaign}</td>
-                        <td className="px-3 py-2">{r.device}</td>
-                        <td className="px-3 py-2 font-terminal">{r.impressions.toLocaleString()}</td>
-                        <td className="px-3 py-2 font-terminal">{r.clicks.toLocaleString()}</td>
+                        <td className="px-3 py-2 max-w-[100px] sm:max-w-[120px] truncate" style={{ color:"var(--muted-foreground)" }}>{r.campaign}</td>
+                        <td className="px-3 py-2 hidden sm:table-cell">{r.device}</td>
+                        <td className="px-3 py-2 font-terminal hidden sm:table-cell">{r.impressions.toLocaleString()}</td>
+                        <td className="px-3 py-2 font-terminal hidden sm:table-cell">{r.clicks.toLocaleString()}</td>
                         <td className="px-3 py-2 font-terminal">{fmt(r.cost,sym)}</td>
                         <td className="px-3 py-2 font-terminal">{r.conversions}</td>
-                        <td className="px-3 py-2 font-terminal">{fmt(r.revenue,sym)}</td>
+                        <td className="px-3 py-2 font-terminal hidden sm:table-cell">{fmt(r.revenue,sym)}</td>
                         <td className="px-3 py-2 font-terminal font-semibold" style={{ color:r.profit>=0?"#4ADE80":"#EF4444" }}>{fmt(r.profit,sym)}</td>
-                        <td className="px-3 py-2" style={{ color:"var(--muted-foreground)" }}>{r.funnelStep}</td>
+                        <td className="px-3 py-2 hidden sm:table-cell" style={{ color:"var(--muted-foreground)" }}>{r.funnelStep}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1794,7 +1812,7 @@ export default function App() {
                 )}
                 {/* Copy button */}
                 <button onClick={copySummary}
-                  className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border font-medium"
+                  className="hidden sm:flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border font-medium"
                   style={{ borderColor:"var(--border)", color:"var(--foreground)", background:"var(--secondary)" }}>
                   {copied ? <><Check className="w-3.5 h-3.5" style={{ color:"#4ADE80" }} /> Copied</> : <><Copy className="w-3.5 h-3.5" /> Copy Summary</>}
                 </button>
@@ -1853,9 +1871,12 @@ export default function App() {
                 )}
 
                 {/* Hero card */}
-                <div className="rounded-lg border p-5 flex items-start gap-6"
+                <div className="rounded-lg border p-4 sm:p-5 flex items-start gap-4 sm:gap-6"
                   style={{ background:"var(--card)", borderColor:"var(--border)", borderLeft:"2px solid #C8A050" }}>
-                  <PulseRing score={score} size={88} />
+                  <div className="flex-shrink-0">
+                    <div className="sm:hidden"><PulseRing score={score} size={64} /></div>
+                    <div className="hidden sm:block"><PulseRing score={score} size={88} /></div>
+                  </div>
                   <div className="flex-1 min-w-0">
                     <div className="text-xs uppercase tracking-widest mb-1" style={{ color:"#C8A050" }}>Overall Pulse Score</div>
                     <div className="font-terminal text-3xl font-bold" style={{ color:status==="Strong"?"#4ADE80":status==="Good"?"#4A9EFF":status==="Warning"?"#F59E0B":"#EF4444" }}>
@@ -2033,7 +2054,7 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t mt-12" style={{ borderColor:"var(--border)" }}>
+      <footer className="hidden sm:block border-t mt-12" style={{ borderColor:"var(--border)" }}>
         <div className="max-w-screen-xl mx-auto px-5 py-8 text-center space-y-4">
           <p className="text-sm italic" style={{ color:"var(--muted-foreground)", fontFamily:"Georgia, serif" }}>
             "Performance Pulse was built to reflect how performance marketing decisions should work: data first, diagnosis second, action third."
@@ -2053,6 +2074,29 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      {/* Mobile bottom nav — fixed, hidden on sm+ */}
+      <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-50 border-t" style={{ background:"rgba(10,10,15,0.97)", backdropFilter:"blur(12px)", borderColor:"var(--border)" }}>
+        <div className="grid grid-cols-4 h-16">
+          {navItems.map(({ id, label }) => (
+            <button key={id} onClick={() => setActiveTab(id)}
+              className="flex flex-col items-center justify-center gap-1 text-xs font-medium transition-colors relative"
+              style={{ color: activeTab === id ? "#C8A050" : "#6B6980" }}>
+              {activeTab === id && (
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-b-full" style={{ background:"#C8A050" }} />
+              )}
+              {id === "dashboard" && <BarChart2 className="w-5 h-5" />}
+              {id === "data"      && <Database  className="w-5 h-5" />}
+              {id === "insights"  && <Brain     className="w-5 h-5" />}
+              {id === "settings"  && <Settings2 className="w-5 h-5" />}
+              <span>{label}</span>
+              {id === "data" && data.length > 0 && (
+                <span className="absolute top-2.5 right-5 w-1.5 h-1.5 rounded-full" style={{ background:"#4ADE80", boxShadow:"0 0 4px #4ADE80" }} />
+              )}
+            </button>
+          ))}
+        </div>
+      </nav>
 
       {connectModal && (
         <ConnectModal
