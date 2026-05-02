@@ -5,9 +5,9 @@ import {
   Tooltip, Legend, ResponsiveContainer,
 } from "recharts";
 import {
-  Upload, Play, Plus, BarChart2, Database, Brain, Settings,
-  TrendingUp, TrendingDown, AlertTriangle, CheckCircle, XCircle,
+  Upload, Play, Plus, BarChart2, Brain, AlertTriangle, XCircle,
   Copy, Check, Filter, X, Zap, ArrowUpRight, ArrowDownRight, Minus,
+  RefreshCw, Database, Link, Mail, ChevronDown, ChevronUp, ArrowRight,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -36,6 +36,16 @@ interface Pattern { type: "critical" | "warn" | "opportunity" | "strong"; text: 
 
 interface AppSettings { currency: "EUR" | "USD" | "GBP"; summaryType: "manager" | "specialist"; theme: "dark" | "light"; }
 
+interface DataSourceMeta {
+  name: string;
+  fileName: string;
+  rowCount: number;
+  dateMin: string;
+  dateMax: string;
+  markets: string[];
+  lastUpdated: Date;
+}
+
 type PulseStatus = "Strong" | "Good" | "Warning" | "Critical";
 
 // ─── Demo Data ────────────────────────────────────────────────────────────────
@@ -56,6 +66,46 @@ const DEMO_DATA: Row[] = [
   { id:"13", date:"2024-01-07", market:"NO", campaign:"Retargeting",        impressions:8200,  clicks:246,  cost:492,   conversions:39,  revenue:3900,  profit:3408,  device:"Desktop", destination:"Checkout",      supplier:"Meta",   funnelStep:"Checkout"       },
   { id:"14", date:"2024-01-07", market:"UK", campaign:"Upsell Campaign",    impressions:13000, clicks:520,  cost:1040,  conversions:78,  revenue:7800,  profit:6760,  device:"Desktop", destination:"Upgrade",       supplier:"Google", funnelStep:"Upgrade"        },
   { id:"15", date:"2024-01-08", market:"DE", campaign:"Competitor Bidding", impressions:36000, clicks:720,  cost:2880,  conversions:14,  revenue:1400,  profit:-1480, device:"Desktop", destination:"Options",       supplier:"Google", funnelStep:"Options"        },
+];
+
+function buildMeta(rows: Row[], fileName: string, sourceName: string): DataSourceMeta {
+  const dates = rows.map(r => r.date).filter(Boolean).sort();
+  const markets = [...new Set(rows.map(r => r.market))].filter(Boolean);
+  return {
+    name: sourceName, fileName,
+    rowCount: rows.length,
+    dateMin: dates[0] ?? "",
+    dateMax: dates[dates.length - 1] ?? "",
+    markets,
+    lastUpdated: new Date(),
+  };
+}
+
+// ─── Connector Definitions ────────────────────────────────────────────────────
+
+interface Connector {
+  id: string;
+  name: string;
+  abbr: string;
+  color: string;
+  desc: string;
+  active: boolean;
+  pulls?: string[];
+  requires?: string;
+}
+
+const CONNECTORS: Connector[] = [
+  { id:"csv",   name:"CSV Upload",            abbr:"CSV",  color:"#4ADE80", desc:"Upload any CSV export from your ad platform",             active:true  },
+  { id:"excel", name:"Excel / XLSX",          abbr:"XLS",  color:"#4ADE80", desc:"Upload Excel reports directly",                           active:true  },
+  { id:"manual",name:"Manual Entry",          abbr:"MAN",  color:"#4ADE80", desc:"Enter campaign data row by row",                          active:true  },
+  { id:"google-ads",  name:"Google Ads",       abbr:"G",    color:"#C8A050", desc:"Pull campaign, ad group and keyword data automatically",  active:false, pulls:"Impressions, clicks, cost, conversions, revenue, quality score", requires:"OAuth login · Google account" },
+  { id:"meta",        name:"Meta Ads",         abbr:"M",    color:"#4A9EFF", desc:"Connect Facebook and Instagram campaign data",            active:false, pulls:"Impressions, clicks, spend, conversions, ROAS, frequency",       requires:"OAuth login · Business Manager access" },
+  { id:"ga4",         name:"Google Analytics 4",abbr:"GA4", color:"#F59E0B", desc:"Import funnel and conversion data from GA4",              active:false, pulls:"Sessions, conversions, CVR, funnel steps, device split",         requires:"OAuth login · GA4 property ID" },
+  { id:"msft",        name:"Microsoft Advertising",abbr:"MS",color:"#6B6980",desc:"Bing Ads campaign performance data",                     active:false, pulls:"Impressions, clicks, cost, conversions, search impression share", requires:"OAuth login · Microsoft Advertising account" },
+  { id:"kayak",       name:"Kayak / Metasearch",abbr:"KY",  color:"#C8A050", desc:"Connect metasearch channel performance directly",         active:false, pulls:"Clicks, CPCs, bookings, revenue, market share by route",        requires:"API key · Partner account ID" },
+  { id:"skyscanner",  name:"Skyscanner API",   abbr:"SS",   color:"#4A9EFF", desc:"Skyscanner partner performance data",                     active:false, pulls:"Impressions, clicks, bookings, revenue, route-level CVR",        requires:"API key · Skyscanner partner credentials" },
+  { id:"hubspot",     name:"HubSpot CRM",      abbr:"HS",   color:"#F59E0B", desc:"Pull lead and pipeline data to enrich campaign analysis", active:false, pulls:"Leads, MQLs, SQLs, pipeline value, close rate by campaign",     requires:"OAuth login · HubSpot account" },
+  { id:"custom",      name:"Custom API",       abbr:"API",  color:"#6B6980", desc:"Map any JSON API response to the Performance Pulse data structure", active:false, pulls:"Any fields mapped to: impressions, clicks, cost, conversions, revenue", requires:"API endpoint URL · auth token · field mapping config" },
 ];
 
 // ─── Column Mapping ───────────────────────────────────────────────────────────
@@ -98,11 +148,11 @@ function parseRow(raw: Record<string, string>, idx: number): Row {
 
 function calcKPIs(rows: Row[]): KPIs {
   const impressions = rows.reduce((s, r) => s + r.impressions, 0);
-  const clicks = rows.reduce((s, r) => s + r.clicks, 0);
-  const cost = rows.reduce((s, r) => s + r.cost, 0);
+  const clicks      = rows.reduce((s, r) => s + r.clicks, 0);
+  const cost        = rows.reduce((s, r) => s + r.cost, 0);
   const conversions = rows.reduce((s, r) => s + r.conversions, 0);
-  const revenue = rows.reduce((s, r) => s + r.revenue, 0);
-  const profit = rows.reduce((s, r) => s + r.profit, 0);
+  const revenue     = rows.reduce((s, r) => s + r.revenue, 0);
+  const profit      = rows.reduce((s, r) => s + r.profit, 0);
   return {
     impressions, clicks, cost, conversions, revenue, profit,
     ctr: impressions > 0 ? clicks / impressions : null,
@@ -122,7 +172,7 @@ function calcPulseScore(kpis: KPIs, avgCPC: number, avgCPA: number): number {
   const cvr = kpis.cvr ?? 0; const roas = kpis.roas ?? 0;
   const cpc = kpis.cpc ?? 0; const cpa = kpis.cpa ?? 0;
   if (cvr > 0.04) score += 15; else if (cvr >= 0.02) score += 8;
-  if (roas > 4) score += 15; else if (roas >= 2) score += 8;
+  if (roas > 4) score += 15;   else if (roas >= 2) score += 8;
   if (kpis.profit > 0) score += 15;
   if ((kpis.profitMargin ?? 0) > 0.2) score += 10;
   if (avgCPC > 0 && cpc < avgCPC) score += 5;
@@ -148,45 +198,33 @@ function detectPatterns(kpis: KPIs): Pattern[] {
   const cvr = kpis.cvr ?? 0; const roas = kpis.roas ?? 0;
   const p = (n: number) => (n * 100).toFixed(1) + "%";
   const f = (n: number) => n.toFixed(2);
-
   if (kpis.clicks > 200 && cvr < 0.02)
-    pats.push({ type: "warn", text: `High clicks (${kpis.clicks.toLocaleString()}) with CVR at ${p(cvr)} — traffic is coming in but not converting efficiently.` });
+    pats.push({ type:"warn", text:`High clicks (${kpis.clicks.toLocaleString()}) with CVR at ${p(cvr)} — traffic is coming in but not converting efficiently.` });
   if (kpis.clicks < 300 && cvr > 0.08 && kpis.conversions > 0)
-    pats.push({ type: "opportunity", text: `Only ${kpis.clicks.toLocaleString()} clicks but CVR is ${p(cvr)} — limited traffic with high-value signal. Scaling opportunity.` });
+    pats.push({ type:"opportunity", text:`Only ${kpis.clicks.toLocaleString()} clicks but CVR is ${p(cvr)} — limited traffic with high-value signal. Scaling opportunity.` });
   if (kpis.conversions > 0 && kpis.profit < 0)
-    pats.push({ type: "critical", text: `Campaign converts (${kpis.conversions} conversions, CPA ${f(kpis.cpa ?? 0)}) but economics are weak — profit is negative at ${f(kpis.profit)}.` });
+    pats.push({ type:"critical", text:`Campaign converts (${kpis.conversions} conversions, CPA ${f(kpis.cpa ?? 0)}) but economics are weak — profit is negative at ${f(kpis.profit)}.` });
   if (roas > 3.5 && kpis.clicks < 400)
-    pats.push({ type: "opportunity", text: `ROAS at ${f(roas)}x on only ${kpis.clicks.toLocaleString()} clicks — strong efficiency on limited volume. Consider scaling carefully.` });
+    pats.push({ type:"opportunity", text:`ROAS at ${f(roas)}x on only ${kpis.clicks.toLocaleString()} clicks — strong efficiency on limited volume. Consider scaling carefully.` });
   if (kpis.cost > 2000 && roas < 1.5 && kpis.cost > 0)
-    pats.push({ type: "warn", text: `Spend at ${f(kpis.cost)} with ROAS at ${f(roas)}x — high spend with weak efficiency.` });
+    pats.push({ type:"warn", text:`Spend at ${f(kpis.cost)} with ROAS at ${f(roas)}x — high spend with weak efficiency.` });
   if (roas > 3 && kpis.profit > 0 && (kpis.profitMargin ?? 0) > 0.3)
-    pats.push({ type: "strong", text: `ROAS ${f(roas)}x, profit ${f(kpis.profit)}, margin ${p(kpis.profitMargin ?? 0)} — strong performer, candidate for controlled scaling.` });
+    pats.push({ type:"strong", text:`ROAS ${f(roas)}x, profit ${f(kpis.profit)}, margin ${p(kpis.profitMargin ?? 0)} — strong performer, candidate for controlled scaling.` });
   return pats;
 }
 
-// ─── Upgraded Insight Engine ──────────────────────────────────────────────────
+// ─── Insight Engine ───────────────────────────────────────────────────────────
 // Future: replace this block with a real API call to OpenAI/Claude/Gemini
 // using the same calculatedKpis, segmentRows, and detectedPatterns objects
 
 interface InsightSections {
-  alerts: string[];
-  executive: string;
-  diagnosis: string;
-  causes: string[];
-  actions: string[];
-  abTests: string[];
-  risks: string[];
+  alerts: string[]; executive: string; diagnosis: string;
+  causes: string[]; actions: string[]; abTests: string[]; risks: string[];
   hasAlerts: boolean;
 }
 
-function generateInsight(
-  kpis: KPIs,
-  segments: SegmentRow[],
-  summaryType: "manager" | "specialist",
-  funnelSteps: string[],
-  sym: string,
-): InsightSections {
-  const f = (n: number | null, d = 0) => n !== null ? `${sym}${Math.abs(n).toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d })}` : "N/A";
+function generateInsight(kpis: KPIs, segments: SegmentRow[], summaryType: "manager" | "specialist", funnelSteps: string[], sym: string): InsightSections {
+  const f  = (n: number | null, d = 0) => n !== null ? `${sym}${Math.abs(n).toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d })}` : "N/A";
   const fp = (n: number | null) => n !== null ? (n * 100).toFixed(1) + "%" : "N/A";
   const fx = (n: number | null) => n !== null ? n.toFixed(2) + "x" : "N/A";
   const fd = (n: number | null, d = 2) => n !== null ? n.toFixed(d) : "N/A";
@@ -200,32 +238,20 @@ function generateInsight(
   const portfolioLoss = segments.filter(s => s.profit < 0).reduce((sum, s) => sum + s.profit, 0);
   const avgPortfolioCPA = kpis.cpa ?? 0;
 
-  // ── ALERTS ────────────────────────────────────────────────────────────────
-
   const alerts: string[] = [];
-
   if (critSegs.length > 0 && (overallStatus === "Strong" || overallStatus === "Good")) {
-    alerts.push(
-      `Overall portfolio scores ${overallStatus} at ${overallScore}, but ${critSegs.length} segment${critSegs.length > 1 ? "s are" : " is"} Critical and require immediate attention before drawing conclusions about overall health.`
-    );
+    alerts.push(`Overall portfolio scores ${overallStatus} at ${overallScore}, but ${critSegs.length} segment${critSegs.length > 1 ? "s are" : " is"} Critical and require immediate attention before drawing conclusions about overall health.`);
   }
-
   for (const s of critSegs) {
     const label = `${s.market} / ${s.campaign} (${s.device})`;
-    if (s.profit < 0 && (s.roas ?? 0) < 1) {
-      alerts.push(`${label} — ROAS ${fx(s.roas)} (below break-even 1.0x), CPA ${f(s.cpa, 0)}, loss of ${f(s.profit, 0)}.`);
-    } else if ((s.cvr ?? 0) < 0.01) {
-      alerts.push(`${label} — CVR ${fp(s.cvr)} (critically low), ${s.clicks.toLocaleString()} clicks with only ${s.conversions} conversions.`);
-    } else {
-      alerts.push(`${label} — Pulse Score ${s.pulseScore}/100, profit ${f(s.profit, 0)}, ROAS ${fx(s.roas)}.`);
-    }
+    if (s.profit < 0 && (s.roas ?? 0) < 1) alerts.push(`${label} — ROAS ${fx(s.roas)} (below break-even 1.0x), CPA ${f(s.cpa, 0)}, loss of ${f(s.profit, 0)}.`);
+    else if ((s.cvr ?? 0) < 0.01) alerts.push(`${label} — CVR ${fp(s.cvr)} (critically low), ${s.clicks.toLocaleString()} clicks with only ${s.conversions} conversions.`);
+    else alerts.push(`${label} — Pulse Score ${s.pulseScore}/100, profit ${f(s.profit, 0)}, ROAS ${fx(s.roas)}.`);
   }
   for (const s of warnSegs) {
     const label = `${s.market} / ${s.campaign} (${s.device})`;
     alerts.push(`${label} — CVR ${fp(s.cvr)}, ROAS ${fx(s.roas)}, profit ${f(s.profit, 0)}. Monitoring required.`);
   }
-
-  // ── A/B TESTS ─────────────────────────────────────────────────────────────
 
   const abMap: Record<string, string[]> = {
     Checkout:       ["Reassurance text near CTA ('Secure booking, cancel anytime')", "Shorter form — remove all optional fields", "Trust signals: reviews, security badges, payment guarantees", "Payment method variety and clarity"],
@@ -233,149 +259,51 @@ function generateInsight(
     Upgrade:        ["Clearer side-by-side value comparison table", "Reduce visible upgrade tiers — fewer choices close faster", "Lead with price difference, not absolute price", "Deadline urgency signal for limited-time upgrade offers"],
     "Search Results":["Clearer offer cards with key benefits front-loaded", "Trust signals (rating count, reviews) on each listing card", "Test sorting logic: popularity vs. price vs. relevance", "Reduce competing CTAs — one clear action per card"],
   };
-  const weakFunnelSteps = [...new Set(
-    [...critSegs, ...warnSegs].map(s => {
-      const rows_for_seg = DEMO_DATA.filter(r => r.market === s.market && r.campaign === s.campaign && r.device === s.device);
-      return [...new Set(rows_for_seg.map(r => r.funnelStep))];
-    }).flat()
-  )];
+  const weakFunnelSteps = [...new Set([...critSegs, ...warnSegs].map(s => {
+    const rows_for_seg = DEMO_DATA.filter(r => r.market === s.market && r.campaign === s.campaign && r.device === s.device);
+    return [...new Set(rows_for_seg.map(r => r.funnelStep))];
+  }).flat())];
   const allFunnelSteps = weakFunnelSteps.length > 0 ? weakFunnelSteps : funnelSteps;
   const abTests = allFunnelSteps.flatMap(step => abMap[step] ?? []).slice(0, 5);
 
-  // ── MANAGER MODE ──────────────────────────────────────────────────────────
-
   if (summaryType === "manager") {
-    const lossText = portfolioLoss < 0
-      ? `${critSegs.length + warnSegs.length > 0 ? `${critSegs.length + warnSegs.length} campaign${critSegs.length + warnSegs.length > 1 ? "s are" : " is"} actively losing money. ` : ""}${portfolioLoss < 0 ? `Combined losses across underperforming segments total ${f(portfolioLoss, 0)}, which needs to be resolved before increasing overall budget.` : ""}`
-      : "";
-
+    const lossText = portfolioLoss < 0 ? `${critSegs.length + warnSegs.length > 0 ? `${critSegs.length + warnSegs.length} campaign${critSegs.length + warnSegs.length > 1 ? "s are" : " is"} actively losing money. ` : ""}${portfolioLoss < 0 ? `Combined losses total ${f(portfolioLoss, 0)}, which needs to be resolved before increasing overall budget.` : ""}` : "";
     const bestSeg = strongSegs[0];
     const bestDesc = bestSeg ? `${bestSeg.market} ${bestSeg.campaign} is the strongest segment at ${fx(bestSeg.roas)} ROAS with ${f(bestSeg.profit, 0)} profit.` : "";
-
-    const executive = [
-      `Total spend of ${f(kpis.cost, 0)} is generating ${f(kpis.revenue, 0)} in revenue, with an overall ROAS of ${fx(kpis.roas)}.`,
-      kpis.profit >= 0
-        ? `The portfolio is net profitable at ${f(kpis.profit, 0)}, driven by ${strongSegs.length} strong segment${strongSegs.length !== 1 ? "s" : ""}.`
-        : `The portfolio is net loss-making at ${f(kpis.profit, 0)} — profitable segments are being offset by underperformers.`,
-      lossText || bestDesc,
-    ].filter(Boolean).join(" ");
-
-    const diagnosis = critSegs.length > 0
-      ? `The primary issue is ${critSegs.length} Critical segment${critSegs.length > 1 ? "s" : ""} running below break-even. ${critSegs.map(s => `${s.market} ${s.campaign} is at ${fx(s.roas)} ROAS — every ${sym} spent is returning only ${fd((s.roas ?? 0), 2)} back`).join(". ")}.`
-      : (kpis.cvr ?? 0) < 0.02
-      ? `The portfolio is converting at ${fp(kpis.cvr)} — below the minimum effective threshold of 2%. Traffic is being acquired but not turned into revenue efficiently.`
-      : `Portfolio efficiency is ${overallStatus.toLowerCase()}. The main risk is whether current spend levels remain sustainable as volume scales.`;
-
-    const causes = [
-      kpis.profit < 0 || critSegs.length > 0
-        ? `The revenue per conversion (${f((kpis.revenue / Math.max(kpis.conversions, 1)), 0)}) is not covering acquisition costs (CPA ${f(kpis.cpa, 0)}) on loss-making segments.`
-        : `Profitable segments are healthy — the issue is drag from underperforming campaigns that inflate total cost.`,
-      (kpis.cvr ?? 0) < 0.03
-        ? `Conversion rate of ${fp(kpis.cvr)} suggests the funnel is losing visitors before they complete — likely a relevance or trust issue mid-journey.`
-        : `Conversion rate of ${fp(kpis.cvr)} is above minimum threshold, though there is room to improve towards 4%+.`,
-      portfolioLoss < 0
-        ? `Loss-making segments are consuming budget that could be reallocated to segments with proven positive returns.`
-        : `Budget distribution appears reasonable given current performance signals.`,
-    ];
-
-    const actions = [
-      critSegs.length > 0
-        ? `Pause or apply hard CPA caps on: ${critSegs.map(s => `${s.market} ${s.campaign}`).join(", ")} — these are destroying value at current spend levels.`
-        : null,
-      portfolioLoss < 0
-        ? `Do not increase total budget until losses are resolved. The ${f(portfolioLoss, 0)} drag from underperformers will scale proportionally.`
-        : null,
-      strongSegs.length > 0
-        ? `Reallocate freed budget to strong segments — ${strongSegs.map(s => `${s.market} ${s.campaign}`).join(", ")} — where ROAS and profit are proven.`
-        : null,
-      warnSegs.length > 0
-        ? `Set 7-day review trigger for Warning segments (${warnSegs.map(s => `${s.market} ${s.campaign}`).join(", ")}). If no improvement, move to pause.`
-        : null,
-      `Review the overall bid strategy — where campaigns are loss-making, switch to target CPA or target ROAS automated bidding to set an economic floor.`,
-    ].filter(Boolean) as string[];
-
-    const risks = [
-      portfolioLoss < 0 ? `Continued spend on loss-making segments (${f(portfolioLoss, 0)} current losses) will compound if budget increases are applied portfolio-wide.` : `Current profitability is fragile — any CPC increase of more than 15–20% could push ${warnSegs.length > 0 ? warnSegs.length + " Warning" : "borderline"} segments into loss.`,
-      (kpis.roas ?? 0) < 2 ? `Portfolio ROAS at ${fx(kpis.roas)} is close to break-even — limited headroom before the overall portfolio becomes loss-making.` : `Maintaining ROAS above 2x requires holding CPCs stable. Monitor for competitor activity that could inflate bid prices.`,
-      `Seasonality and competitor bid pressure can shift CVR and CPA rapidly — set automated alerts if CVR drops below ${fp((kpis.cvr ?? 0) * 0.8)} or CPA rises above ${f((kpis.cpa ?? 0) * 1.3, 0)}.`,
-    ];
-
+    const executive = [`Total spend of ${f(kpis.cost, 0)} is generating ${f(kpis.revenue, 0)} in revenue, with an overall ROAS of ${fx(kpis.roas)}.`, kpis.profit >= 0 ? `The portfolio is net profitable at ${f(kpis.profit, 0)}, driven by ${strongSegs.length} strong segment${strongSegs.length !== 1 ? "s" : ""}.` : `The portfolio is net loss-making at ${f(kpis.profit, 0)} — profitable segments are being offset by underperformers.`, lossText || bestDesc].filter(Boolean).join(" ");
+    const diagnosis = critSegs.length > 0 ? `The primary issue is ${critSegs.length} Critical segment${critSegs.length > 1 ? "s" : ""} running below break-even. ${critSegs.map(s => `${s.market} ${s.campaign} is at ${fx(s.roas)} ROAS — every ${sym} spent is returning only ${fd((s.roas ?? 0), 2)} back`).join(". ")}.` : (kpis.cvr ?? 0) < 0.02 ? `The portfolio is converting at ${fp(kpis.cvr)} — below the minimum effective threshold of 2%. Traffic is being acquired but not turned into revenue efficiently.` : `Portfolio efficiency is ${overallStatus.toLowerCase()}. The main risk is whether current spend levels remain sustainable as volume scales.`;
+    const causes = [kpis.profit < 0 || critSegs.length > 0 ? `The revenue per conversion (${f((kpis.revenue / Math.max(kpis.conversions, 1)), 0)}) is not covering acquisition costs (CPA ${f(kpis.cpa, 0)}) on loss-making segments.` : `Profitable segments are healthy — the issue is drag from underperforming campaigns that inflate total cost.`, (kpis.cvr ?? 0) < 0.03 ? `Conversion rate of ${fp(kpis.cvr)} suggests the funnel is losing visitors before they complete — likely a relevance or trust issue mid-journey.` : `Conversion rate of ${fp(kpis.cvr)} is above minimum threshold, though there is room to improve towards 4%+.`, portfolioLoss < 0 ? `Loss-making segments are consuming budget that could be reallocated to segments with proven positive returns.` : `Budget distribution appears reasonable given current performance signals.`];
+    const actions = [critSegs.length > 0 ? `Pause or apply hard CPA caps on: ${critSegs.map(s => `${s.market} ${s.campaign}`).join(", ")} — these are destroying value at current spend levels.` : null, portfolioLoss < 0 ? `Do not increase total budget until losses are resolved. The ${f(portfolioLoss, 0)} drag from underperformers will scale proportionally.` : null, strongSegs.length > 0 ? `Reallocate freed budget to strong segments — ${strongSegs.map(s => `${s.market} ${s.campaign}`).join(", ")} — where ROAS and profit are proven.` : null, warnSegs.length > 0 ? `Set 7-day review trigger for Warning segments (${warnSegs.map(s => `${s.market} ${s.campaign}`).join(", ")}). If no improvement, move to pause.` : null, `Review the overall bid strategy — where campaigns are loss-making, switch to target CPA or target ROAS automated bidding to set an economic floor.`].filter(Boolean) as string[];
+    const risks = [portfolioLoss < 0 ? `Continued spend on loss-making segments (${f(portfolioLoss, 0)} current losses) will compound if budget increases are applied portfolio-wide.` : `Current profitability is fragile — any CPC increase of more than 15–20% could push ${warnSegs.length > 0 ? warnSegs.length + " Warning" : "borderline"} segments into loss.`, (kpis.roas ?? 0) < 2 ? `Portfolio ROAS at ${fx(kpis.roas)} is close to break-even — limited headroom before the overall portfolio becomes loss-making.` : `Maintaining ROAS above 2x requires holding CPCs stable. Monitor for competitor activity that could inflate bid prices.`, `Seasonality and competitor bid pressure can shift CVR and CPA rapidly — set automated alerts if CVR drops below ${fp((kpis.cvr ?? 0) * 0.8)} or CPA rises above ${f((kpis.cpa ?? 0) * 1.3, 0)}.`];
     return { alerts, executive, diagnosis, causes, actions, abTests, risks, hasAlerts };
   }
 
-  // ── SPECIALIST MODE ───────────────────────────────────────────────────────
-
-  // Find the most broken KPI and its segment
   const mostBrokenSeg = critSegs[0] ?? warnSegs[0];
-
-  const executive = mostBrokenSeg
-    ? `${mostBrokenSeg.market} ${mostBrokenSeg.campaign} (${mostBrokenSeg.device}): ROAS ${fx(mostBrokenSeg.roas)} against minimum viable threshold of 1.0x. CPA is ${f(mostBrokenSeg.cpa, 0)} against portfolio average of ${f(avgPortfolioCPA, 0)}. CVR ${fp(mostBrokenSeg.cvr)}. Pulse Score ${mostBrokenSeg.pulseScore}/100. Check bid strategy, audience alignment, and whether destination margin supports this channel.`
-    : `Portfolio KPI summary: ROAS ${fx(kpis.roas)}, CVR ${fp(kpis.cvr)}, CPA ${f(kpis.cpa, 0)}, CTR ${fp(kpis.ctr)}, CPC ${f(kpis.cpc, 2)}, Profit ${f(kpis.profit, 0)}, Margin ${fp(kpis.profitMargin)}. Pulse ${overallScore}/100 — ${overallStatus}.`;
-
-  const diagnosis = critSegs.length > 0
-    ? `Primary pattern: ${critSegs.length > 1 ? "multiple segments with" : "single segment with"} ROAS below 1.0x and negative profit. ${critSegs.map(s => `${s.market} ${s.campaign}: ROAS ${fx(s.roas)}, CPA ${f(s.cpa, 0)}, CVR ${fp(s.cvr)}, clicks ${s.clicks.toLocaleString()}, conversions ${s.conversions}`).join("; ")}.`
-    : (kpis.cvr ?? 0) < 0.02
-    ? `Primary pattern: funnel leak below click-to-conversion. Portfolio CVR at ${fp(kpis.cvr)} — threshold for viable performance is 2%, optimal is 4%+. ${warnSegs.length > 0 ? `Warning segments dragging: ${warnSegs.map(s => `${s.market} ${s.campaign} CVR ${fp(s.cvr)}`).join(", ")}.` : ""}`
-    : `No critical KPI failures detected. Highest-risk metric: ${(kpis.roas ?? 0) < 2 ? `ROAS at ${fx(kpis.roas)} — below 2x efficiency threshold` : `CPA at ${f(kpis.cpa, 0)} — monitor for upward drift`}.`;
-
-  const causes = [
-    critSegs.length > 0
-      ? `ROAS failure: revenue per conversion (${f(kpis.revenue / Math.max(kpis.conversions, 1), 0)}) is below CPA (${f(avgPortfolioCPA, 0)}) on critical segments — the product margin may not support this channel at current CPCs.`
-      : `No ROAS failures at portfolio level — issue is efficiency drag from borderline segments.`,
-    (kpis.cvr ?? 0) < 0.03
-      ? `CVR at ${fp(kpis.cvr)} — check landing page relevance score, form friction, and whether ad creative matches destination copy. A/B test required on funnel entry point.`
-      : `CVR at ${fp(kpis.cvr)} — above minimum threshold. Optimise towards 4%+ via landing page iteration.`,
-    critSegs.length > 0
-      ? `CPA on Critical segments (${critSegs.map(s => `${s.market}: ${f(s.cpa, 0)}`).join(", ")}) is ${critSegs[0]?.cpa && avgPortfolioCPA > 0 ? ((critSegs[0].cpa / avgPortfolioCPA) * 100 - 100).toFixed(0) + "% above" : "well above"} the portfolio average of ${f(avgPortfolioCPA, 0)}.`
-      : `CPA ${f(avgPortfolioCPA, 0)} is within an acceptable range — focus on holding this while scaling volume.`,
-  ];
-
-  const actions = [
-    critSegs.length > 0
-      ? `Pause ${critSegs.map(s => `${s.market} ${s.campaign}`).join(" and ")} — ROAS is ${critSegs.map(s => fx(s.roas)).join("/")} against minimum 1.0x threshold. No amount of optimisation justifies continued spend at this loss rate.`
-      : null,
-    `Run device-level segmentation audit — check if ROAS and CVR gaps are concentrated in Mobile or Desktop to identify whether bid adjustments by device would recover efficiency.`,
-    critSegs.length > 0
-      ? `Switch Critical segments from manual CPC to target ROAS (tROAS) bidding at 1.5x minimum before re-enabling — this sets an economic floor and prevents continued loss accumulation.`
-      : `Test 20% budget uplift on ${strongSegs.length > 0 ? strongSegs.map(s => `${s.market} ${s.campaign}`).join(", ") : "strongest segments"} — measure CPA drift over 7 days before full reallocation.`,
-    `Isolate the ${mostBrokenSeg ? fp(mostBrokenSeg.cvr) + " CVR" : "lowest CVR"} segment for a dedicated funnel audit — map every step from ad click to conversion and identify the highest drop-off point.`,
-    `Set automated alerts: CPA > ${f((avgPortfolioCPA || 30) * 1.3, 0)}, ROAS < 1.5x, CVR < ${fp((kpis.cvr ?? 0.015) * 0.75)}. Check daily for the next 14 days during any bid strategy changes.`,
-  ].filter(Boolean) as string[];
-
-  const risks = [
-    `${critSegs.length > 0 ? `Critical segments (${critSegs.map(s => `${s.market} ${s.campaign}`).join(", ")}) have CPA of ${critSegs.map(s => f(s.cpa, 0)).join("/")} against portfolio average ${f(avgPortfolioCPA, 0)} — if volume scales, losses compound non-linearly.` : `ROAS at ${fx(kpis.roas)} — any CPC increase above 15% risks pushing borderline segments below break-even.`}`,
-    `CVR of ${fp(kpis.cvr)} leaves limited headroom. If traffic quality degrades (broader targeting, new geos, lookalike fatigue), CVR will drop and CPA will spike simultaneously.`,
-    `Monitor bid inflation — if competitors increase spend in ${critSegs.length > 0 ? critSegs.map(s => s.market).join("/") : "key markets"}, CPCs will rise and efficiency will deteriorate further. Set weekly CPC benchmarks by market.`,
-  ];
-
+  const executive = mostBrokenSeg ? `${mostBrokenSeg.market} ${mostBrokenSeg.campaign} (${mostBrokenSeg.device}): ROAS ${fx(mostBrokenSeg.roas)} against minimum viable threshold of 1.0x. CPA is ${f(mostBrokenSeg.cpa, 0)} against portfolio average of ${f(avgPortfolioCPA, 0)}. CVR ${fp(mostBrokenSeg.cvr)}. Pulse Score ${mostBrokenSeg.pulseScore}/100. Check bid strategy, audience alignment, and whether destination margin supports this channel.` : `Portfolio KPI summary: ROAS ${fx(kpis.roas)}, CVR ${fp(kpis.cvr)}, CPA ${f(kpis.cpa, 0)}, CTR ${fp(kpis.ctr)}, CPC ${f(kpis.cpc, 2)}, Profit ${f(kpis.profit, 0)}, Margin ${fp(kpis.profitMargin)}. Pulse ${overallScore}/100 — ${overallStatus}.`;
+  const diagnosis = critSegs.length > 0 ? `Primary pattern: ${critSegs.length > 1 ? "multiple segments with" : "single segment with"} ROAS below 1.0x and negative profit. ${critSegs.map(s => `${s.market} ${s.campaign}: ROAS ${fx(s.roas)}, CPA ${f(s.cpa, 0)}, CVR ${fp(s.cvr)}, clicks ${s.clicks.toLocaleString()}, conversions ${s.conversions}`).join("; ")}.` : (kpis.cvr ?? 0) < 0.02 ? `Primary pattern: funnel leak below click-to-conversion. Portfolio CVR at ${fp(kpis.cvr)} — threshold for viable performance is 2%, optimal is 4%+. ${warnSegs.length > 0 ? `Warning segments dragging: ${warnSegs.map(s => `${s.market} ${s.campaign} CVR ${fp(s.cvr)}`).join(", ")}.` : ""}` : `No critical KPI failures detected. Highest-risk metric: ${(kpis.roas ?? 0) < 2 ? `ROAS at ${fx(kpis.roas)} — below 2x efficiency threshold` : `CPA at ${f(kpis.cpa, 0)} — monitor for upward drift`}.`;
+  const causes = [critSegs.length > 0 ? `ROAS failure: revenue per conversion (${f(kpis.revenue / Math.max(kpis.conversions, 1), 0)}) is below CPA (${f(avgPortfolioCPA, 0)}) on critical segments — the product margin may not support this channel at current CPCs.` : `No ROAS failures at portfolio level — issue is efficiency drag from borderline segments.`, (kpis.cvr ?? 0) < 0.03 ? `CVR at ${fp(kpis.cvr)} — check landing page relevance score, form friction, and whether ad creative matches destination copy. A/B test required on funnel entry point.` : `CVR at ${fp(kpis.cvr)} — above minimum threshold. Optimise towards 4%+ via landing page iteration.`, critSegs.length > 0 ? `CPA on Critical segments (${critSegs.map(s => `${s.market}: ${f(s.cpa, 0)}`).join(", ")}) is ${critSegs[0]?.cpa && avgPortfolioCPA > 0 ? ((critSegs[0].cpa / avgPortfolioCPA) * 100 - 100).toFixed(0) + "% above" : "well above"} the portfolio average of ${f(avgPortfolioCPA, 0)}.` : `CPA ${f(avgPortfolioCPA, 0)} is within an acceptable range — focus on holding this while scaling volume.`];
+  const actions = [critSegs.length > 0 ? `Pause ${critSegs.map(s => `${s.market} ${s.campaign}`).join(" and ")} — ROAS is ${critSegs.map(s => fx(s.roas)).join("/")} against minimum 1.0x threshold. No amount of optimisation justifies continued spend at this loss rate.` : null, `Run device-level segmentation audit — check if ROAS and CVR gaps are concentrated in Mobile or Desktop to identify whether bid adjustments by device would recover efficiency.`, critSegs.length > 0 ? `Switch Critical segments from manual CPC to target ROAS (tROAS) bidding at 1.5x minimum before re-enabling — this sets an economic floor and prevents continued loss accumulation.` : `Test 20% budget uplift on ${strongSegs.length > 0 ? strongSegs.map(s => `${s.market} ${s.campaign}`).join(", ") : "strongest segments"} — measure CPA drift over 7 days before full reallocation.`, `Isolate the ${mostBrokenSeg ? fp(mostBrokenSeg.cvr) + " CVR" : "lowest CVR"} segment for a dedicated funnel audit — map every step from ad click to conversion and identify the highest drop-off point.`, `Set automated alerts: CPA > ${f((avgPortfolioCPA || 30) * 1.3, 0)}, ROAS < 1.5x, CVR < ${fp((kpis.cvr ?? 0.015) * 0.75)}. Check daily for the next 14 days during any bid strategy changes.`].filter(Boolean) as string[];
+  const risks = [`${critSegs.length > 0 ? `Critical segments (${critSegs.map(s => `${s.market} ${s.campaign}`).join(", ")}) have CPA of ${critSegs.map(s => f(s.cpa, 0)).join("/")} against portfolio average ${f(avgPortfolioCPA, 0)} — if volume scales, losses compound non-linearly.` : `ROAS at ${fx(kpis.roas)} — any CPC increase above 15% risks pushing borderline segments below break-even.`}`, `CVR of ${fp(kpis.cvr)} leaves limited headroom. If traffic quality degrades (broader targeting, new geos, lookalike fatigue), CVR will drop and CPA will spike simultaneously.`, `Monitor bid inflation — if competitors increase spend in ${critSegs.length > 0 ? critSegs.map(s => s.market).join("/") : "key markets"}, CPCs will rise and efficiency will deteriorate further. Set weekly CPC benchmarks by market.`];
   return { alerts, executive, diagnosis, causes, actions, abTests, risks, hasAlerts };
 }
 
 // ─── Format Helpers ───────────────────────────────────────────────────────────
 
 const CURRENCIES: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" };
-
 function fmt(n: number | null, sym = "€", d = 0): string {
   if (n === null || !isFinite(n)) return "N/A";
   return `${sym}${n.toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
 }
 function fmtPct(n: number | null): string { return n !== null ? (n * 100).toFixed(1) + "%" : "N/A"; }
 function fmtX(n: number | null): string { return n !== null ? n.toFixed(2) + "x" : "N/A"; }
+function fmtDate(d: Date): string { return d.toLocaleString("en-GB", { day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit" }); }
+function fmtShortDate(s: string): string { if (!s) return ""; const [y, m, d] = s.split("-"); return `${d} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][parseInt(m)-1]} ${y}`; }
 
 // ─── Visual Components ────────────────────────────────────────────────────────
 
 function StatusBadge({ status }: { status: PulseStatus }) {
-  const cls: Record<PulseStatus, string> = {
-    Strong:   "badge-strong",
-    Good:     "badge-good",
-    Warning:  "badge-warning",
-    Critical: "badge-critical",
-  };
-  return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium tracking-wide uppercase ${cls[status]}`}>
-      {status}
-    </span>
-  );
+  const cls: Record<PulseStatus, string> = { Strong:"badge-strong", Good:"badge-good", Warning:"badge-warning", Critical:"badge-critical" };
+  return <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium tracking-wide uppercase ${cls[status]}`}>{status}</span>;
 }
 
 function PulseRing({ score, size = 72 }: { score: number; size?: number }) {
@@ -414,59 +342,167 @@ function KpiCard({ label, value, sub, trend }: { label: string; value: string; s
 }
 
 function SectionHeader({ children }: { children: React.ReactNode }) {
-  return (
-    <h3 className="text-xs font-semibold uppercase tracking-widest mb-3" style={{ color: "#C8A050" }}>
-      {children}
-    </h3>
-  );
+  return <h3 className="text-xs font-semibold uppercase tracking-widest mb-3" style={{ color: "#C8A050" }}>{children}</h3>;
 }
 
 function InsightCard({ title, children, alertStyle = false }: { title: string; children: React.ReactNode; alertStyle?: boolean }) {
   return (
-    <div className="rounded-lg border p-5" style={{
-      background: alertStyle ? "#130F0A" : "#16161F",
-      borderColor: "var(--border)",
-      borderLeft: alertStyle ? "2px solid #C8A050" : undefined,
-    }}>
+    <div className="rounded-lg border p-5" style={{ background: alertStyle ? "#130F0A" : "#16161F", borderColor: "var(--border)", borderLeft: alertStyle ? "2px solid #C8A050" : undefined }}>
       <SectionHeader>{title}</SectionHeader>
       {children}
     </div>
   );
 }
 
-const TOOLTIP_STYLE = {
-  background: "#16161F", border: "1px solid #1E1E2E", borderRadius: 6, fontSize: 12, color: "#F0EEE8",
-};
+const TOOLTIP_STYLE = { background: "#16161F", border: "1px solid #1E1E2E", borderRadius: 6, fontSize: 12, color: "#F0EEE8" };
+
+// ─── Notify Me Modal ──────────────────────────────────────────────────────────
+
+function NotifyModal({ connector, onClose }: { connector: Connector; onClose: () => void }) {
+  const [email, setEmail] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-4" style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)" }} onClick={onClose}>
+      <div className="rounded-xl border p-6 w-full max-w-md space-y-4" style={{ background: "#16161F", borderColor: "#C8A050" }} onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between">
+          <div>
+            <div className="text-xs uppercase tracking-widest mb-1" style={{ color: "#C8A050" }}>Coming Soon</div>
+            <h3 className="font-semibold" style={{ color: "var(--foreground)" }}>{connector.name}</h3>
+          </div>
+          <button onClick={onClose} style={{ color: "var(--muted-foreground)" }}><X className="w-4 h-4" /></button>
+        </div>
+        {submitted ? (
+          <div className="flex items-center gap-3 py-4">
+            <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: "rgba(74,222,128,0.12)", border: "1px solid #4ADE80" }}>
+              <Check className="w-4 h-4" style={{ color: "#4ADE80" }} />
+            </div>
+            <div>
+              <div className="text-sm font-medium" style={{ color: "#4ADE80" }}>You're on the list.</div>
+              <div className="text-xs mt-0.5" style={{ color: "var(--muted-foreground)" }}>We'll notify you when {connector.name} is ready to connect.</div>
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>
+              We'll let you know when <span style={{ color: "var(--foreground)" }}>{connector.name}</span> is ready to connect.
+            </p>
+            <div className="flex gap-2">
+              <input type="email" placeholder="you@company.com" value={email} onChange={e => setEmail(e.target.value)}
+                className="flex-1 text-sm rounded px-3 py-2 focus:outline-none"
+                style={{ background: "var(--background)", border: "0.5px solid var(--border)", color: "var(--foreground)" }} />
+              <button onClick={() => { if (email) setSubmitted(true); }}
+                className="px-4 py-2 rounded text-sm font-medium"
+                style={{ background: "rgba(200,160,80,0.15)", border: "0.5px solid #C8A050", color: "#C8A050" }}>
+                Notify Me
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Connector Card (expanded for Settings) ───────────────────────────────────
+
+function ConnectorSettingsCard({ conn, onNotify }: { conn: Connector; onNotify: (conn: Connector) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="rounded-lg border overflow-hidden" style={{ background: "var(--card)", borderColor: conn.active ? conn.color + "40" : "var(--border)" }}>
+      <div className="px-4 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded flex items-center justify-center text-xs font-bold font-terminal flex-shrink-0"
+            style={{ background: conn.active ? conn.color + "18" : "rgba(255,255,255,0.04)", color: conn.color, border: `0.5px solid ${conn.color}40` }}>
+            {conn.abbr}
+          </div>
+          <div>
+            <div className="text-sm font-medium" style={{ color: "var(--foreground)" }}>{conn.name}</div>
+            <div className="text-xs mt-0.5" style={{ color: "var(--muted-foreground)" }}>{conn.desc}</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          {conn.active ? (
+            <span className="text-xs px-2 py-0.5 rounded border" style={{ borderColor: "#4ADE80", color: "#4ADE80" }}>● Active</span>
+          ) : (
+            <>
+              <button onClick={() => onNotify(conn)} className="text-xs px-2.5 py-1 rounded border" style={{ borderColor: "#C8A050", color: "#C8A050", background: "rgba(200,160,80,0.06)" }}>
+                Request Early Access
+              </button>
+              <button onClick={() => setExpanded(e => !e)} style={{ color: "var(--muted-foreground)" }}>
+                {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      {!conn.active && expanded && conn.pulls && (
+        <div className="border-t px-4 py-3 space-y-2.5" style={{ borderColor: "var(--border)", background: "#0E0E16" }}>
+          <div>
+            <div className="text-xs uppercase tracking-wider mb-1" style={{ color: "var(--muted-foreground)" }}>Data pulled</div>
+            <div className="text-xs" style={{ color: "var(--foreground)" }}>{conn.pulls}</div>
+          </div>
+          {conn.requires && (
+            <div>
+              <div className="text-xs uppercase tracking-wider mb-1" style={{ color: "var(--muted-foreground)" }}>Requires</div>
+              <div className="text-xs" style={{ color: "var(--foreground)" }}>{conn.requires}</div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 // ─── Main App ─────────────────────────────────────────────────────────────────
 
 type NavTab = "dashboard" | "data" | "insights" | "settings";
 
 export default function App() {
-  const [data, setData] = useState<Row[]>([]);
-  const [view, setView] = useState<"landing" | "app">("landing");
+  const [data, setData]           = useState<Row[]>([]);
+  const [sourceMeta, setSourceMeta] = useState<DataSourceMeta | null>(null);
+  const [view, setView]           = useState<"landing" | "app">("landing");
   const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
-  const [settings, setSettings] = useState<AppSettings>({ currency: "EUR", summaryType: "manager", theme: "dark" });
-  const [filterMarket, setFilterMarket] = useState("All");
+  const [settings, setSettings]   = useState<AppSettings>({ currency: "EUR", summaryType: "manager", theme: "dark" });
+  const [filterMarket, setFilterMarket]     = useState("All");
   const [filterCampaign, setFilterCampaign] = useState("All");
-  const [filterDevice, setFilterDevice] = useState("All");
-  const [filterStatus, setFilterStatus] = useState("All");
-  const [copied, setCopied] = useState(false);
+  const [filterDevice, setFilterDevice]     = useState("All");
+  const [filterStatus, setFilterStatus]     = useState("All");
+  const [copied, setCopied]         = useState(false);
   const [manualForm, setManualForm] = useState<Partial<Row>>({});
   const [showManual, setShowManual] = useState(false);
-  const [sortCol, setSortCol] = useState("pulseScore");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [sortCol, setSortCol]       = useState("pulseScore");
+  const [sortDir, setSortDir]       = useState<"asc" | "desc">("desc");
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [notifyConn, setNotifyConn] = useState<Connector | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const sym = CURRENCIES[settings.currency] ?? "€";
 
-  const loadDemo = useCallback(() => { setData(DEMO_DATA); setView("app"); setActiveTab("dashboard"); }, []);
+  const loadDemo = useCallback(() => {
+    setData(DEMO_DATA);
+    setSourceMeta(buildMeta(DEMO_DATA, "demo_data.csv", "Demo Dataset — 5 markets"));
+    setView("app"); setActiveTab("dashboard");
+  }, []);
 
   const handleCSV = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]; if (!file) return;
     Papa.parse(file, {
       header: true, skipEmptyLines: true,
-      complete: (r) => { setData((r.data as Record<string, string>[]).map((row, i) => parseRow(row, i))); setView("app"); setActiveTab("dashboard"); },
+      complete: (r) => {
+        const rows = (r.data as Record<string, string>[]).map((row, i) => parseRow(row, i));
+        setData(rows);
+        setSourceMeta(buildMeta(rows, file.name, `CSV Upload — ${file.name}`));
+        setView("app"); setActiveTab("dashboard");
+      },
     });
+  }, []);
+
+  const handleRefresh = useCallback(() => {
+    setIsRefreshing(true);
+    setTimeout(() => {
+      setData(d => [...d]);
+      setSourceMeta(m => m ? { ...m, lastUpdated: new Date() } : m);
+      setIsRefreshing(false);
+    }, 900);
   }, []);
 
   const addManualRow = useCallback(() => {
@@ -483,70 +519,42 @@ export default function App() {
       device: String(manualForm.device ?? "Desktop"), destination: String(manualForm.destination ?? ""),
       supplier: String(manualForm.supplier ?? ""), funnelStep: String(manualForm.funnelStep ?? ""),
     };
-    setData(prev => [...prev, row]);
+    const next = [...data, row];
+    setData(next);
+    setSourceMeta(prev => prev ? buildMeta(next, prev.fileName, prev.name) : buildMeta(next, "manual_entry.csv", "Manual Entry"));
     setManualForm({}); setShowManual(false);
     if (view === "landing") { setView("app"); setActiveTab("data"); }
   }, [data, manualForm, view]);
 
-  // Computed data
+  // Computed
   const computed = useMemo(() => {
     if (!data.length) return null;
     const globalKPIs = calcKPIs(data);
     const gCPC = globalKPIs.cpc ?? 0, gCPA = globalKPIs.cpa ?? 0;
-
     let filtered = data;
     if (filterMarket !== "All") filtered = filtered.filter(r => r.market === filterMarket);
     if (filterCampaign !== "All") filtered = filtered.filter(r => r.campaign === filterCampaign);
     if (filterDevice !== "All") filtered = filtered.filter(r => r.device === filterDevice);
     const filtKPIs = calcKPIs(filtered);
-
-    // Build segments
     const segMap = new Map<string, Row[]>();
-    for (const r of filtered) {
-      const key = `${r.market}||${r.campaign}||${r.device}`;
-      if (!segMap.has(key)) segMap.set(key, []);
-      segMap.get(key)!.push(r);
-    }
+    for (const r of filtered) { const key = `${r.market}||${r.campaign}||${r.device}`; if (!segMap.has(key)) segMap.set(key, []); segMap.get(key)!.push(r); }
     const rawSegs: SegmentRow[] = [];
-    for (const [key, rows] of segMap) {
-      const [market, campaign, device] = key.split("||");
-      const k = calcKPIs(rows);
-      const ps = calcPulseScore(k, gCPC, gCPA);
-      rawSegs.push({ ...k, market, campaign, device, pulseScore: ps, status: pulseStatus(ps) });
-    }
-
+    for (const [key, rows] of segMap) { const [market, campaign, device] = key.split("||"); const k = calcKPIs(rows); const ps = calcPulseScore(k, gCPC, gCPA); rawSegs.push({ ...k, market, campaign, device, pulseScore: ps, status: pulseStatus(ps) }); }
     let segs = filterStatus !== "All" ? rawSegs.filter(s => s.status === filterStatus) : rawSegs;
-    segs = [...segs].sort((a, b) => {
-      const av = (a as Record<string, unknown>)[sortCol] ?? 0;
-      const bv = (b as Record<string, unknown>)[sortCol] ?? 0;
-      return sortDir === "asc" ? (Number(av) - Number(bv)) : (Number(bv) - Number(av));
-    });
-
-    // Charts
+    segs = [...segs].sort((a, b) => { const av = (a as Record<string, unknown>)[sortCol] ?? 0; const bv = (b as Record<string, unknown>)[sortCol] ?? 0; return sortDir === "asc" ? (Number(av) - Number(bv)) : (Number(bv) - Number(av)); });
     const byDate = new Map<string, { cost: number; revenue: number; conversions: number }>();
-    for (const r of filtered) {
-      if (!byDate.has(r.date)) byDate.set(r.date, { cost: 0, revenue: 0, conversions: 0 });
-      const d = byDate.get(r.date)!; d.cost += r.cost; d.revenue += r.revenue; d.conversions += r.conversions;
-    }
-    const timeChart = [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([date, v]) => ({ date: date.slice(5), spend: Math.round(v.cost), revenue: Math.round(v.revenue), conversions: v.conversions }));
-
+    for (const r of filtered) { if (!byDate.has(r.date)) byDate.set(r.date, { cost:0, revenue:0, conversions:0 }); const d = byDate.get(r.date)!; d.cost += r.cost; d.revenue += r.revenue; d.conversions += r.conversions; }
+    const timeChart = [...byDate.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([date, v]) => ({ date: date.slice(5), spend: Math.round(v.cost), revenue: Math.round(v.revenue), conversions: v.conversions }));
     const mktMap = new Map<string, Row[]>();
     for (const r of filtered) { if (!mktMap.has(r.market)) mktMap.set(r.market, []); mktMap.get(r.market)!.push(r); }
     const marketCVR = [...mktMap.entries()].map(([market, rows]) => ({ market, cvr: parseFloat(((calcKPIs(rows).cvr ?? 0) * 100).toFixed(2)) }));
-
     const campMap = new Map<string, Row[]>();
     for (const r of filtered) { if (!campMap.has(r.campaign)) campMap.set(r.campaign, []); campMap.get(r.campaign)!.push(r); }
-    const campaignProfit = [...campMap.entries()].map(([camp, rows]) => ({
-      campaign: camp.length > 16 ? camp.slice(0, 14) + "…" : camp, profit: Math.round(calcKPIs(rows).profit),
-    }));
-
-    const pats = detectPatterns(filtKPIs);
+    const campaignProfit = [...campMap.entries()].map(([camp, rows]) => ({ campaign: camp.length > 16 ? camp.slice(0,14)+"…" : camp, profit: Math.round(calcKPIs(rows).profit) }));
     const funnelSteps = [...new Set(filtered.map(r => r.funnelStep).filter(Boolean))];
     const insights = generateInsight(filtKPIs, rawSegs, settings.summaryType, funnelSteps, sym);
     const overallScore = calcPulseScore(filtKPIs, gCPC, gCPA);
-
-    return { filtKPIs, segs, rawSegs, pats, insights, timeChart, marketCVR, campaignProfit, overallScore, overallStatus: pulseStatus(overallScore) };
+    return { filtKPIs, segs, rawSegs, insights, timeChart, marketCVR, campaignProfit, overallScore, overallStatus: pulseStatus(overallScore) };
   }, [data, filterMarket, filterCampaign, filterDevice, filterStatus, settings.summaryType, sym, sortCol, sortDir]);
 
   const markets   = useMemo(() => ["All", ...new Set(data.map(r => r.market))],   [data]);
@@ -561,33 +569,32 @@ export default function App() {
 
   const copySummary = useCallback(() => {
     if (!insights) return;
-    const lines = [
-      "PERFORMANCE PULSE — AI INSIGHT SUMMARY",
-      "═".repeat(45),
-      insights.hasAlerts ? ["ALERTS", "─".repeat(20), ...insights.alerts].join("\n") : "",
-      ["EXECUTIVE SUMMARY", "─".repeat(20), insights.executive].join("\n"),
-      ["DIAGNOSIS", "─".repeat(20), insights.diagnosis].join("\n"),
-      ["LIKELY CAUSES", "─".repeat(20), insights.causes.map(c => `• ${c}`).join("\n")].join("\n"),
-      ["RECOMMENDED ACTIONS", "─".repeat(20), insights.actions.map(a => `→ ${a}`).join("\n")].join("\n"),
-      ["RISKS", "─".repeat(20), insights.risks.map(r => `• ${r}`).join("\n")].join("\n"),
-      "",
-      "AI-assisted, data-grounded recommendations",
-    ].filter(Boolean).join("\n\n");
+    const lines = ["PERFORMANCE PULSE — AI INSIGHT SUMMARY", "═".repeat(45), insights.hasAlerts ? ["ALERTS", "─".repeat(20), ...insights.alerts].join("\n") : "", ["EXECUTIVE SUMMARY", "─".repeat(20), insights.executive].join("\n"), ["DIAGNOSIS", "─".repeat(20), insights.diagnosis].join("\n"), ["LIKELY CAUSES", "─".repeat(20), insights.causes.map(c => `• ${c}`).join("\n")].join("\n"), ["RECOMMENDED ACTIONS", "─".repeat(20), insights.actions.map(a => `→ ${a}`).join("\n")].join("\n"), ["RISKS", "─".repeat(20), insights.risks.map(r => `• ${r}`).join("\n")].join("\n"), "", "AI-assisted, data-grounded recommendations"].filter(Boolean).join("\n\n");
     navigator.clipboard.writeText(lines).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
   }, [insights]);
 
-  const handleSort = (col: string) => {
-    if (sortCol === col) setSortDir(d => d === "asc" ? "desc" : "asc");
-    else { setSortCol(col); setSortDir("desc"); }
-  };
+  const handleSort = (col: string) => { if (sortCol === col) setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol(col); setSortDir("desc"); } };
 
-  // ── LANDING ────────────────────────────────────────────────────────────────
+  // Insight attribution line
+  const insightAttribution = useMemo(() => {
+    if (!sourceMeta) return null;
+    const parts = [sourceMeta.name, `${sourceMeta.rowCount} rows`, sourceMeta.markets.join(", ")];
+    if (sourceMeta.dateMin && sourceMeta.dateMax) {
+      const d1 = fmtShortDate(sourceMeta.dateMin); const d2 = fmtShortDate(sourceMeta.dateMax);
+      parts.push(d1 === d2 ? d1 : `${d1} – ${d2}`);
+    }
+    return parts.join(" · ");
+  }, [sourceMeta]);
+
+  // ── LANDING ──────────────────────────────────────────────────────────────────
 
   if (view === "landing") {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-6" style={{ background: "var(--background)" }}>
-        <div className="max-w-xl w-full text-center space-y-10">
-          <div className="space-y-4">
+      <div className="min-h-screen flex flex-col items-center px-6 py-16" style={{ background: "var(--background)" }}>
+        <div className="max-w-3xl w-full space-y-14">
+
+          {/* Hero */}
+          <div className="text-center space-y-4">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-medium uppercase tracking-widest"
               style={{ borderColor: "#C8A050", color: "#C8A050", background: "rgba(200,160,80,0.06)" }}>
               <Zap className="w-3 h-3" /> AI-Assisted Diagnostics
@@ -598,82 +605,151 @@ export default function App() {
             <p className="text-lg italic" style={{ color: "var(--muted-foreground)", fontFamily: "Georgia, serif" }}>
               AI-assisted campaign diagnostics for marketers who need action, not just reports.
             </p>
-            <p className="text-sm" style={{ color: "#6B6980" }}>
-              Code calculates the numbers. AI explains what they mean.
-            </p>
+            <p className="text-sm" style={{ color: "#6B6980" }}>Code calculates the numbers. AI explains what they mean.</p>
           </div>
 
+          {/* Input method cards */}
           <div className="grid grid-cols-3 gap-4">
             {[
-              { label: "Load Demo Data", sub: "5 markets · 5 campaigns", icon: <Play className="w-7 h-7" />, primary: true, action: loadDemo },
-              { label: "Upload CSV", sub: "PapaParse powered", icon: <Upload className="w-7 h-7" />, primary: false, action: () => fileRef.current?.click() },
-              { label: "Manual Entry", sub: "Add rows one by one", icon: <Plus className="w-7 h-7" />, primary: false, action: () => { setShowManual(true); setView("app"); setActiveTab("data"); } },
+              { label:"Load Demo Data", sub:"5 markets · 5 campaigns", icon:<Play className="w-7 h-7" />, primary:true,  action:loadDemo },
+              { label:"Upload CSV",     sub:"PapaParse powered",        icon:<Upload className="w-7 h-7" />, primary:false, action:() => fileRef.current?.click() },
+              { label:"Manual Entry",   sub:"Add rows one by one",     icon:<Plus className="w-7 h-7" />,  primary:false, action:() => { setShowManual(true); setView("app"); setActiveTab("data"); } },
             ].map(({ label, sub, icon, primary, action }) => (
               <button key={label} onClick={action}
                 className="flex flex-col items-center gap-3 p-5 rounded-lg border transition-all hover:scale-[1.02]"
-                style={{
-                  background: primary ? "rgba(200,160,80,0.12)" : "var(--card)",
-                  borderColor: primary ? "#C8A050" : "var(--border)",
-                  color: primary ? "#C8A050" : "var(--foreground)",
-                }}>
+                style={{ background: primary ? "rgba(200,160,80,0.12)" : "var(--card)", borderColor: primary ? "#C8A050" : "var(--border)", color: primary ? "#C8A050" : "var(--foreground)" }}>
                 {icon}
                 <div>
                   <div className="text-sm font-semibold">{label}</div>
-                  <div className="text-xs mt-0.5" style={{ color: "var(--muted-foreground)" }}>{sub}</div>
+                  <div className="text-xs mt-0.5" style={{ color:"var(--muted-foreground)" }}>{sub}</div>
                 </div>
               </button>
             ))}
             <input ref={fileRef} type="file" accept=".csv" className="hidden" onChange={handleCSV} />
           </div>
 
+          {/* ── Connect Your Data section ── */}
+          <div className="space-y-5">
+            <div className="text-center">
+              <h2 className="font-semibold text-base uppercase tracking-widest mb-1" style={{ color: "#C8A050" }}>Connect Your Data</h2>
+              <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>Connect directly to your marketing platforms. Pull live data automatically — no CSV export needed.</p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {CONNECTORS.map(conn => (
+                <div key={conn.id} className="rounded-lg border p-4 flex flex-col gap-3"
+                  style={{ background: conn.active ? "rgba(74,222,128,0.04)" : "var(--card)", borderColor: conn.active ? "#4ADE8040" : "var(--border)" }}>
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded flex items-center justify-center text-xs font-bold font-terminal flex-shrink-0"
+                      style={{ background: conn.color + "16", color: conn.color, border: `0.5px solid ${conn.color}50` }}>
+                      {conn.abbr}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-semibold leading-tight" style={{ color: "var(--foreground)" }}>{conn.name}</div>
+                      <div className="text-xs mt-0.5 leading-relaxed" style={{ color: "var(--muted-foreground)" }}>{conn.desc}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between mt-auto">
+                    {conn.active ? (
+                      <span className="text-xs font-medium" style={{ color: "#4ADE80" }}>● Active</span>
+                    ) : (
+                      <span className="text-xs font-medium" style={{ color: "#F59E0B" }}>○ Coming Soon</span>
+                    )}
+                    {conn.active ? (
+                      <button onClick={() => { if (conn.id === "csv") { fileRef.current?.click(); } else if (conn.id === "manual") { setShowManual(true); setView("app"); setActiveTab("data"); } else { loadDemo(); } }}
+                        className="text-xs px-3 py-1 rounded border font-medium"
+                        style={{ borderColor: "#4ADE80", color: "#4ADE80", background: "rgba(74,222,128,0.08)" }}>
+                        Connect
+                      </button>
+                    ) : (
+                      <button onClick={() => setNotifyConn(conn)}
+                        className="text-xs px-3 py-1 rounded border font-medium"
+                        style={{ borderColor: "var(--border)", color: "var(--muted-foreground)", background: "var(--secondary)" }}>
+                        Notify Me
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Architecture flow */}
+            <div className="rounded-lg border p-5 space-y-4" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
+              <p className="text-xs" style={{ color: "var(--muted-foreground)", lineHeight: 1.6 }}>
+                All data sources — whether uploaded, entered manually, or pulled via API — are normalised into the same internal structure before KPI calculation. This means any new connector works with the existing insight engine automatically.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {["CSV","Excel","Manual","Google Ads","Meta","GA4","Custom API"].map((s, i, arr) => (
+                  <span key={s} className="inline-flex items-center gap-2">
+                    <span className="text-xs px-2.5 py-1 rounded border font-terminal" style={{ borderColor: "var(--border)", color: "var(--muted-foreground)", background: "#0E0E16" }}>{s}</span>
+                    {i < arr.length - 1 && <span style={{ color: "#6B6980" }}>·</span>}
+                  </span>
+                ))}
+                {[["Normalise", "#C8A050"], ["Calculate KPIs", "#4A9EFF"], ["Detect Patterns", "#F59E0B"], ["AI Insights", "#4ADE80"], ["Dashboard", "#C8A050"]].map(([label, color], i) => (
+                  <div key={label} className="flex items-center gap-2">
+                    <ArrowRight className="w-3.5 h-3.5 flex-shrink-0" style={{ color: "#6B6980" }} />
+                    <span className="text-xs px-2.5 py-1 rounded border font-medium" style={{ borderColor: color + "50", color, background: color + "10" }}>{label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Feature icons */}
           <div className="grid grid-cols-3 gap-6 pt-6 border-t" style={{ borderColor: "var(--border)" }}>
             {[
-              { icon: <BarChart2 className="w-5 h-5" />, label: "KPI Engine", sub: "CTR · CVR · ROAS · CPA" },
-              { icon: <Brain className="w-5 h-5" />, label: "AI Insights", sub: "Segment-level diagnosis" },
-              { icon: <Zap className="w-5 h-5" />, label: "Pulse Score", sub: "0–100 performance index" },
+              { icon:<BarChart2 className="w-5 h-5" />, label:"KPI Engine",   sub:"CTR · CVR · ROAS · CPA" },
+              { icon:<Brain className="w-5 h-5" />,     label:"AI Insights",  sub:"Segment-level diagnosis" },
+              { icon:<Zap className="w-5 h-5" />,       label:"Pulse Score",  sub:"0–100 performance index" },
             ].map(({ icon, label, sub }) => (
               <div key={label} className="flex flex-col items-center gap-1 text-center">
-                <div style={{ color: "#C8A050" }}>{icon}</div>
-                <div className="text-sm font-medium" style={{ color: "var(--foreground)" }}>{label}</div>
-                <div className="text-xs" style={{ color: "var(--muted-foreground)" }}>{sub}</div>
+                <div style={{ color:"#C8A050" }}>{icon}</div>
+                <div className="text-sm font-medium" style={{ color:"var(--foreground)" }}>{label}</div>
+                <div className="text-xs" style={{ color:"var(--muted-foreground)" }}>{sub}</div>
               </div>
             ))}
           </div>
         </div>
+
+        {notifyConn && <NotifyModal connector={notifyConn} onClose={() => setNotifyConn(null)} />}
       </div>
     );
   }
 
-  // ── APP SHELL ─────────────────────────────────────────────────────────────
+  // ── APP SHELL ─────────────────────────────────────────────────────────────────
 
   const navItems: { id: NavTab; label: string }[] = [
-    { id: "dashboard", label: "Dashboard" },
-    { id: "data", label: "Data" },
-    { id: "insights", label: "Insights" },
-    { id: "settings", label: "Settings" },
+    { id:"dashboard", label:"Dashboard" },
+    { id:"data",      label:"Data"      },
+    { id:"insights",  label:"Insights"  },
+    { id:"settings",  label:"Settings"  },
   ];
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ background: "var(--background)", color: "var(--foreground)" }}>
+    <div className="min-h-screen flex flex-col" style={{ background:"var(--background)", color:"var(--foreground)" }}>
+
       {/* Nav */}
-      <header className="sticky top-0 z-50 border-b" style={{ background: "rgba(10,10,15,0.9)", backdropFilter: "blur(12px)", borderColor: "var(--border)" }}>
+      <header className="sticky top-0 z-50 border-b" style={{ background:"rgba(10,10,15,0.9)", backdropFilter:"blur(12px)", borderColor:"var(--border)" }}>
         <div className="max-w-screen-xl mx-auto px-5 h-12 flex items-center justify-between">
           <button onClick={() => setView("landing")} className="flex items-center gap-2">
-            <Zap className="w-4 h-4" style={{ color: "#C8A050" }} />
-            <span className="font-semibold text-sm tracking-tight" style={{ color: "var(--foreground)" }}>
-              Performance<span style={{ color: "#C8A050" }}>Pulse</span>
+            <Zap className="w-4 h-4" style={{ color:"#C8A050" }} />
+            <span className="font-semibold text-sm tracking-tight" style={{ color:"var(--foreground)" }}>
+              Performance<span style={{ color:"#C8A050" }}>Pulse</span>
             </span>
           </button>
 
           <nav className="flex items-center gap-6">
             {navItems.map(({ id, label }) => (
               <button key={id} onClick={() => setActiveTab(id)}
-                className="text-sm font-medium pb-3 pt-3 transition-colors"
-                style={{
-                  color: activeTab === id ? "#C8A050" : "var(--muted-foreground)",
-                  borderBottom: activeTab === id ? "1.5px solid #C8A050" : "1.5px solid transparent",
-                }}>
-                {label}
+                className="text-sm font-medium pb-3 pt-3 transition-colors relative"
+                style={{ color: activeTab === id ? "#C8A050" : "var(--muted-foreground)", borderBottom: activeTab === id ? "1.5px solid #C8A050" : "1.5px solid transparent" }}>
+                <span className="flex items-center gap-1.5">
+                  {label}
+                  {/* Green dot for Data tab when data is loaded */}
+                  {id === "data" && data.length > 0 && (
+                    <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: "#4ADE80", boxShadow: "0 0 4px #4ADE80" }} />
+                  )}
+                </span>
               </button>
             ))}
           </nav>
@@ -682,7 +758,7 @@ export default function App() {
             <StatusBadge status={status} />
             {!data.length && (
               <button onClick={loadDemo} className="text-xs px-3 py-1 rounded border font-medium"
-                style={{ borderColor: "#C8A050", color: "#C8A050", background: "rgba(200,160,80,0.08)" }}>
+                style={{ borderColor:"#C8A050", color:"#C8A050", background:"rgba(200,160,80,0.08)" }}>
                 Load Demo
               </button>
             )}
@@ -692,31 +768,28 @@ export default function App() {
 
       <main className="flex-1 max-w-screen-xl mx-auto w-full px-5 py-6">
 
-        {/* ── DASHBOARD ────────────────────────────────────────────── */}
+        {/* ── DASHBOARD ─────────────────────────────────────────────── */}
         {activeTab === "dashboard" && (
           <div className="space-y-5">
-            {/* Filters */}
             <div className="flex flex-wrap gap-3 items-center">
-              <Filter className="w-3.5 h-3.5" style={{ color: "var(--muted-foreground)" }} />
+              <Filter className="w-3.5 h-3.5" style={{ color:"var(--muted-foreground)" }} />
               {[
-                { label: "Market", val: filterMarket, opts: markets, set: setFilterMarket },
-                { label: "Campaign", val: filterCampaign, opts: campaigns, set: setFilterCampaign },
-                { label: "Device", val: filterDevice, opts: devices, set: setFilterDevice },
-                { label: "Status", val: filterStatus, opts: ["All","Strong","Good","Warning","Critical"], set: setFilterStatus },
+                { label:"Market",   val:filterMarket,   opts:markets,   set:setFilterMarket   },
+                { label:"Campaign", val:filterCampaign, opts:campaigns, set:setFilterCampaign },
+                { label:"Device",   val:filterDevice,   opts:devices,   set:setFilterDevice   },
+                { label:"Status",   val:filterStatus,   opts:["All","Strong","Good","Warning","Critical"], set:setFilterStatus },
               ].map(({ label, val, opts, set }) => (
                 <div key={label} className="flex items-center gap-1.5">
-                  <span className="text-xs uppercase tracking-wider" style={{ color: "var(--muted-foreground)" }}>{label}</span>
-                  <select value={val} onChange={e => set(e.target.value)}
-                    className="text-xs rounded px-2 py-1 focus:outline-none"
-                    style={{ background: "var(--card)", border: "0.5px solid var(--border)", color: "var(--foreground)" }}>
+                  <span className="text-xs uppercase tracking-wider" style={{ color:"var(--muted-foreground)" }}>{label}</span>
+                  <select value={val} onChange={e => set(e.target.value)} className="text-xs rounded px-2 py-1 focus:outline-none"
+                    style={{ background:"var(--card)", border:"0.5px solid var(--border)", color:"var(--foreground)" }}>
                     {opts.map(o => <option key={o} value={o}>{o}</option>)}
                   </select>
                 </div>
               ))}
-              {(filterMarket !== "All" || filterCampaign !== "All" || filterDevice !== "All" || filterStatus !== "All") && (
+              {(filterMarket!=="All" || filterCampaign!=="All" || filterDevice!=="All" || filterStatus!=="All") && (
                 <button onClick={() => { setFilterMarket("All"); setFilterCampaign("All"); setFilterDevice("All"); setFilterStatus("All"); }}
-                  className="flex items-center gap-1 text-xs px-2 py-1 rounded"
-                  style={{ background: "var(--secondary)", color: "var(--muted-foreground)" }}>
+                  className="flex items-center gap-1 text-xs px-2 py-1 rounded" style={{ background:"var(--secondary)", color:"var(--muted-foreground)" }}>
                   <X className="w-3 h-3" /> Clear
                 </button>
               )}
@@ -724,169 +797,87 @@ export default function App() {
 
             {!data.length ? (
               <div className="flex flex-col items-center justify-center py-24 gap-4 text-center">
-                <BarChart2 className="w-10 h-10" style={{ color: "var(--muted-foreground)", opacity: 0.3 }} />
-                <p style={{ color: "var(--muted-foreground)" }}>No data loaded. <button onClick={loadDemo} style={{ color: "#C8A050" }} className="underline">Load demo data</button></p>
+                <BarChart2 className="w-10 h-10" style={{ color:"var(--muted-foreground)", opacity:0.3 }} />
+                <p style={{ color:"var(--muted-foreground)" }}>No data loaded. <button onClick={loadDemo} style={{ color:"#C8A050" }} className="underline">Load demo data</button></p>
               </div>
             ) : (
               <>
-                {/* Alerts strip */}
                 {insights?.hasAlerts && (
-                  <div className="rounded-lg border p-4" style={{ background: "#130F0A", borderColor: "var(--border)", borderLeft: "2px solid #C8A050" }}>
-                    <div className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: "#C8A050" }}>
-                      ⚠ Alerts — {(computed?.rawSegs ?? []).filter(s => s.status === "Critical" || s.status === "Warning").length} segments require attention
+                  <div className="rounded-lg border p-4" style={{ background:"#130F0A", borderColor:"var(--border)", borderLeft:"2px solid #C8A050" }}>
+                    <div className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color:"#C8A050" }}>
+                      ⚠ Alerts — {(computed?.rawSegs ?? []).filter(s => s.status==="Critical"||s.status==="Warning").length} segments require attention
                     </div>
                     <div className="space-y-1">
-                      {insights.alerts.slice(0, 3).map((a, i) => (
-                        <p key={i} className="text-xs" style={{ color: "#F0EEE8", opacity: 0.85 }}>{a}</p>
-                      ))}
+                      {insights.alerts.slice(0,3).map((a,i) => <p key={i} className="text-xs" style={{ color:"#F0EEE8", opacity:0.85 }}>{a}</p>)}
                     </div>
                   </div>
                 )}
 
-                {/* KPI Cards */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
                   <KpiCard label="Spend"       value={fmt(kpis.cost, sym)}   sub={`${data.length} rows`} trend="neutral" />
-                  <KpiCard label="Revenue"     value={fmt(kpis.revenue, sym)} sub={`ROAS ${fmtX(kpis.roas)}`} trend={kpis.roas !== null && kpis.roas >= 2 ? "up" : "down"} />
-                  <KpiCard label="Profit"      value={fmt(kpis.profit, sym)}  sub={`Margin ${fmtPct(kpis.profitMargin)}`} trend={kpis.profit > 0 ? "up" : "down"} />
+                  <KpiCard label="Revenue"     value={fmt(kpis.revenue, sym)} sub={`ROAS ${fmtX(kpis.roas)}`} trend={kpis.roas!==null&&kpis.roas>=2?"up":"down"} />
+                  <KpiCard label="Profit"      value={fmt(kpis.profit, sym)}  sub={`Margin ${fmtPct(kpis.profitMargin)}`} trend={kpis.profit>0?"up":"down"} />
                   <KpiCard label="Conversions" value={kpis.conversions.toLocaleString()} sub={`CPA ${fmt(kpis.cpa, sym)}`} trend="neutral" />
-                  <KpiCard label="CVR"         value={fmtPct(kpis.cvr)}      sub={`${kpis.clicks.toLocaleString()} clicks`} trend={kpis.cvr !== null && kpis.cvr >= 0.03 ? "up" : "down"} />
+                  <KpiCard label="CVR"         value={fmtPct(kpis.cvr)}      sub={`${kpis.clicks.toLocaleString()} clicks`} trend={kpis.cvr!==null&&kpis.cvr>=0.03?"up":"down"} />
                   <KpiCard label="CTR"         value={fmtPct(kpis.ctr)}      sub={`${kpis.impressions.toLocaleString()} impr.`} trend="neutral" />
-                  <KpiCard label="ROAS"        value={fmtX(kpis.roas)}       sub={`CPC ${fmt(kpis.cpc, sym, 2)}`} trend={kpis.roas !== null && kpis.roas >= 2 ? "up" : "down"} />
-                  {/* Pulse card with gold left accent */}
+                  <KpiCard label="ROAS"        value={fmtX(kpis.roas)}       sub={`CPC ${fmt(kpis.cpc, sym, 2)}`} trend={kpis.roas!==null&&kpis.roas>=2?"up":"down"} />
                   <div className="rounded-lg border p-4 flex flex-col items-center justify-center gap-1.5"
-                    style={{ background: "var(--card)", borderColor: "var(--border)", borderLeft: "2px solid #C8A050" }}>
-                    <span className="text-xs uppercase tracking-widest font-medium" style={{ color: "#C8A050" }}>Pulse</span>
+                    style={{ background:"var(--card)", borderColor:"var(--border)", borderLeft:"2px solid #C8A050" }}>
+                    <span className="text-xs uppercase tracking-widest font-medium" style={{ color:"#C8A050" }}>Pulse</span>
                     <PulseRing score={score} size={52} />
                     <StatusBadge status={status} />
                   </div>
                 </div>
 
-                {/* Charts */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                   {[
-                    {
-                      title: "Spend vs Revenue",
-                      chart: (
-                        <LineChart data={computed?.timeChart ?? []}>
-                          <CartesianGrid strokeDasharray="3 3" />
-                          <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#6B6980" }} />
-                          <YAxis tick={{ fontSize: 10, fill: "#6B6980" }} />
-                          <Tooltip contentStyle={TOOLTIP_STYLE} />
-                          <Legend wrapperStyle={{ fontSize: 11 }} />
-                          <Line type="monotone" dataKey="spend" stroke="#C8A050" strokeWidth={1.5} dot={false} name="Spend" />
-                          <Line type="monotone" dataKey="revenue" stroke="#4A9EFF" strokeWidth={1.5} dot={false} name="Revenue" />
-                        </LineChart>
-                      ),
-                    },
-                    {
-                      title: "Conversions Over Time",
-                      chart: (
-                        <BarChart data={computed?.timeChart ?? []}>
-                          <CartesianGrid strokeDasharray="3 3" />
-                          <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#6B6980" }} />
-                          <YAxis tick={{ fontSize: 10, fill: "#6B6980" }} />
-                          <Tooltip contentStyle={TOOLTIP_STYLE} />
-                          <Bar dataKey="conversions" fill="#4A9EFF" radius={[3,3,0,0]} name="Conversions" />
-                        </BarChart>
-                      ),
-                    },
-                    {
-                      title: "CVR by Market (%)",
-                      chart: (
-                        <BarChart data={computed?.marketCVR ?? []}>
-                          <CartesianGrid strokeDasharray="3 3" />
-                          <XAxis dataKey="market" tick={{ fontSize: 10, fill: "#6B6980" }} />
-                          <YAxis tick={{ fontSize: 10, fill: "#6B6980" }} />
-                          <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: number) => v.toFixed(2) + "%"} />
-                          <Bar dataKey="cvr" fill="#C8A050" radius={[3,3,0,0]} name="CVR %" />
-                        </BarChart>
-                      ),
-                    },
-                    {
-                      title: "Profit by Campaign",
-                      chart: (
-                        <BarChart data={computed?.campaignProfit ?? []}>
-                          <CartesianGrid strokeDasharray="3 3" />
-                          <XAxis dataKey="campaign" tick={{ fontSize: 9, fill: "#6B6980" }} />
-                          <YAxis tick={{ fontSize: 10, fill: "#6B6980" }} />
-                          <Tooltip contentStyle={TOOLTIP_STYLE} />
-                          <Bar dataKey="profit" radius={[3,3,0,0]} name="Profit"
-                            fill="#4ADE80"
-                            /* colour per bar via Cell would need import; using green as default — loss segments visible as negative values */
-                          />
-                        </BarChart>
-                      ),
-                    },
+                    { title:"Spend vs Revenue", chart:<LineChart data={computed?.timeChart??[]}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="date" tick={{fontSize:10,fill:"#6B6980"}}/><YAxis tick={{fontSize:10,fill:"#6B6980"}}/><Tooltip contentStyle={TOOLTIP_STYLE}/><Legend wrapperStyle={{fontSize:11}}/><Line type="monotone" dataKey="spend" stroke="#C8A050" strokeWidth={1.5} dot={false} name="Spend"/><Line type="monotone" dataKey="revenue" stroke="#4A9EFF" strokeWidth={1.5} dot={false} name="Revenue"/></LineChart> },
+                    { title:"Conversions Over Time", chart:<BarChart data={computed?.timeChart??[]}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="date" tick={{fontSize:10,fill:"#6B6980"}}/><YAxis tick={{fontSize:10,fill:"#6B6980"}}/><Tooltip contentStyle={TOOLTIP_STYLE}/><Bar dataKey="conversions" fill="#4A9EFF" radius={[3,3,0,0]} name="Conversions"/></BarChart> },
+                    { title:"CVR by Market (%)", chart:<BarChart data={computed?.marketCVR??[]}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="market" tick={{fontSize:10,fill:"#6B6980"}}/><YAxis tick={{fontSize:10,fill:"#6B6980"}}/><Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v:number)=>v.toFixed(2)+"%"}/><Bar dataKey="cvr" fill="#C8A050" radius={[3,3,0,0]} name="CVR %"/></BarChart> },
+                    { title:"Profit by Campaign", chart:<BarChart data={computed?.campaignProfit??[]}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="campaign" tick={{fontSize:9,fill:"#6B6980"}}/><YAxis tick={{fontSize:10,fill:"#6B6980"}}/><Tooltip contentStyle={TOOLTIP_STYLE}/><Bar dataKey="profit" radius={[3,3,0,0]} name="Profit" fill="#4ADE80"/></BarChart> },
                   ].map(({ title, chart }) => (
-                    <div key={title} className="rounded-lg border p-4" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
-                      <p className="text-xs uppercase tracking-widest font-medium mb-3" style={{ color: "var(--muted-foreground)" }}>{title}</p>
+                    <div key={title} className="rounded-lg border p-4" style={{ background:"var(--card)", borderColor:"var(--border)" }}>
+                      <p className="text-xs uppercase tracking-widest font-medium mb-3" style={{ color:"var(--muted-foreground)" }}>{title}</p>
                       <ResponsiveContainer width="100%" height={180}>{chart}</ResponsiveContainer>
                     </div>
                   ))}
                 </div>
 
-                {/* Segment Table */}
-                <div className="rounded-lg border overflow-hidden" style={{ borderColor: "var(--border)" }}>
-                  <div className="px-4 py-3 border-b" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
-                    <span className="text-xs uppercase tracking-widest font-semibold" style={{ color: "#C8A050" }}>Segment Performance</span>
+                <div className="rounded-lg border overflow-hidden" style={{ borderColor:"var(--border)" }}>
+                  <div className="px-4 py-3 border-b" style={{ background:"var(--card)", borderColor:"var(--border)" }}>
+                    <span className="text-xs uppercase tracking-widest font-semibold" style={{ color:"#C8A050" }}>Segment Performance</span>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
                       <thead>
-                        <tr style={{ borderBottom: "0.5px solid var(--border)" }}>
-                          {[
-                            { col:"market",     label:"Market"   },
-                            { col:"campaign",   label:"Campaign" },
-                            { col:"device",     label:"Device"   },
-                            { col:"cost",       label:"Spend"    },
-                            { col:"clicks",     label:"Clicks"   },
-                            { col:"cvr",        label:"CVR"      },
-                            { col:"cpa",        label:"CPA"      },
-                            { col:"roas",       label:"ROAS"     },
-                            { col:"profit",     label:"Profit"   },
-                            { col:"pulseScore", label:"Pulse"    },
-                            { col:"status",     label:"Status"   },
-                          ].map(({ col, label }) => (
-                            <th key={col} onClick={() => handleSort(col)}
-                              className="px-3 py-2 text-left cursor-pointer uppercase tracking-wider font-medium"
-                              style={{ color: sortCol === col ? "#C8A050" : "var(--muted-foreground)" }}>
-                              {label}{sortCol === col ? (sortDir === "desc" ? " ↓" : " ↑") : ""}
+                        <tr style={{ borderBottom:"0.5px solid var(--border)" }}>
+                          {[{col:"market",label:"Market"},{col:"campaign",label:"Campaign"},{col:"device",label:"Device"},{col:"cost",label:"Spend"},{col:"clicks",label:"Clicks"},{col:"cvr",label:"CVR"},{col:"cpa",label:"CPA"},{col:"roas",label:"ROAS"},{col:"profit",label:"Profit"},{col:"pulseScore",label:"Pulse"},{col:"status",label:"Status"}].map(({ col, label }) => (
+                            <th key={col} onClick={() => handleSort(col)} className="px-3 py-2 text-left cursor-pointer uppercase tracking-wider font-medium"
+                              style={{ color:sortCol===col?"#C8A050":"var(--muted-foreground)" }}>
+                              {label}{sortCol===col?(sortDir==="desc"?" ↓":" ↑"):""}
                             </th>
                           ))}
                         </tr>
                       </thead>
                       <tbody>
                         {segs.map((s, i) => (
-                          <tr key={i} className={i % 2 === 0 ? "zebra-even" : "zebra-odd"}
-                            style={{ borderBottom: "0.5px solid var(--border)" }}>
+                          <tr key={i} className={i%2===0?"zebra-even":"zebra-odd"} style={{ borderBottom:"0.5px solid var(--border)" }}>
                             <td className="px-3 py-2.5 font-medium">{s.market}</td>
-                            <td className="px-3 py-2.5 max-w-[130px] truncate" style={{ color: "var(--muted-foreground)" }}>{s.campaign}</td>
+                            <td className="px-3 py-2.5 max-w-[130px] truncate" style={{ color:"var(--muted-foreground)" }}>{s.campaign}</td>
                             <td className="px-3 py-2.5">{s.device}</td>
-                            <td className="px-3 py-2.5 font-terminal">{fmt(s.cost, sym)}</td>
+                            <td className="px-3 py-2.5 font-terminal">{fmt(s.cost,sym)}</td>
                             <td className="px-3 py-2.5 font-terminal">{s.clicks.toLocaleString()}</td>
-                            <td className="px-3 py-2.5 font-terminal font-semibold"
-                              style={{ color: s.cvr !== null && s.cvr >= 0.03 ? "#4ADE80" : s.cvr !== null && s.cvr < 0.01 ? "#EF4444" : "inherit" }}>
-                              {fmtPct(s.cvr)}
-                            </td>
-                            <td className="px-3 py-2.5 font-terminal">{fmt(s.cpa, sym, 0)}</td>
-                            <td className="px-3 py-2.5 font-terminal font-semibold"
-                              style={{ color: s.roas !== null && s.roas >= 2 ? "#4ADE80" : s.roas !== null && s.roas < 1 ? "#EF4444" : "inherit" }}>
-                              {fmtX(s.roas)}
-                            </td>
-                            <td className="px-3 py-2.5 font-terminal font-semibold"
-                              style={{ color: s.profit >= 0 ? "#4ADE80" : "#EF4444" }}>
-                              {fmt(s.profit, sym)}
-                            </td>
-                            <td className="px-3 py-2.5 font-terminal font-bold"
-                              style={{ color: s.status === "Strong" ? "#4ADE80" : s.status === "Good" ? "#4A9EFF" : s.status === "Warning" ? "#F59E0B" : "#EF4444" }}>
-                              {s.pulseScore}
-                            </td>
+                            <td className="px-3 py-2.5 font-terminal font-semibold" style={{ color:s.cvr!==null&&s.cvr>=0.03?"#4ADE80":s.cvr!==null&&s.cvr<0.01?"#EF4444":"inherit" }}>{fmtPct(s.cvr)}</td>
+                            <td className="px-3 py-2.5 font-terminal">{fmt(s.cpa,sym,0)}</td>
+                            <td className="px-3 py-2.5 font-terminal font-semibold" style={{ color:s.roas!==null&&s.roas>=2?"#4ADE80":s.roas!==null&&s.roas<1?"#EF4444":"inherit" }}>{fmtX(s.roas)}</td>
+                            <td className="px-3 py-2.5 font-terminal font-semibold" style={{ color:s.profit>=0?"#4ADE80":"#EF4444" }}>{fmt(s.profit,sym)}</td>
+                            <td className="px-3 py-2.5 font-terminal font-bold" style={{ color:s.status==="Strong"?"#4ADE80":s.status==="Good"?"#4A9EFF":s.status==="Warning"?"#F59E0B":"#EF4444" }}>{s.pulseScore}</td>
                             <td className="px-3 py-2.5"><StatusBadge status={s.status} /></td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
-                    {!segs.length && <div className="text-center py-10 text-sm" style={{ color: "var(--muted-foreground)" }}>No segments match current filters.</div>}
+                    {!segs.length && <div className="text-center py-10 text-sm" style={{ color:"var(--muted-foreground)" }}>No segments match current filters.</div>}
                   </div>
                 </div>
               </>
@@ -894,34 +885,89 @@ export default function App() {
           </div>
         )}
 
-        {/* ── DATA TAB ─────────────────────────────────────────────── */}
+        {/* ── DATA TAB ──────────────────────────────────────────────── */}
         {activeTab === "data" && (
           <div className="space-y-5">
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-sm uppercase tracking-widest" style={{ color: "#C8A050" }}>Data Management</h2>
+              <h2 className="font-semibold text-sm uppercase tracking-widest" style={{ color:"#C8A050" }}>Data Management</h2>
               <div className="flex gap-2">
                 <button onClick={() => fileRef.current?.click()}
-                  className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border font-medium transition-colors"
-                  style={{ borderColor: "var(--border)", color: "var(--foreground)", background: "var(--secondary)" }}>
+                  className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border font-medium"
+                  style={{ borderColor:"var(--border)", color:"var(--foreground)", background:"var(--secondary)" }}>
                   <Upload className="w-3.5 h-3.5" /> Upload CSV
                 </button>
                 <input ref={fileRef} type="file" accept=".csv" className="hidden" onChange={handleCSV} />
                 <button onClick={loadDemo}
                   className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border font-medium"
-                  style={{ borderColor: "#C8A050", color: "#C8A050", background: "rgba(200,160,80,0.08)" }}>
+                  style={{ borderColor:"#C8A050", color:"#C8A050", background:"rgba(200,160,80,0.08)" }}>
                   <Play className="w-3.5 h-3.5" /> Load Demo
                 </button>
                 <button onClick={() => setShowManual(!showManual)}
                   className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border font-medium"
-                  style={{ borderColor: "var(--border)", color: "var(--foreground)", background: "var(--secondary)" }}>
+                  style={{ borderColor:"var(--border)", color:"var(--foreground)", background:"var(--secondary)" }}>
                   <Plus className="w-3.5 h-3.5" /> Add Row
                 </button>
               </div>
             </div>
 
+            {/* ── Connected Sources panel ── */}
+            {sourceMeta && (
+              <div className="rounded-lg border p-5" style={{ background:"var(--card)", borderColor:"var(--border)", borderLeft:"2px solid #4ADE80" }}>
+                <div className="flex items-start justify-between gap-4 flex-wrap">
+                  <div className="space-y-3 flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full" style={{ background:"#4ADE80", boxShadow:"0 0 6px #4ADE80" }} />
+                      <span className="text-xs uppercase tracking-widest font-semibold" style={{ color:"#4ADE80" }}>Connected Source</span>
+                    </div>
+                    <div>
+                      <div className="font-medium text-sm" style={{ color:"var(--foreground)" }}>{sourceMeta.name}</div>
+                      <div className="text-xs mt-0.5" style={{ color:"var(--muted-foreground)" }}>{sourceMeta.fileName}</div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+                      <div>
+                        <div className="uppercase tracking-wider mb-0.5" style={{ color:"var(--muted-foreground)" }}>Rows imported</div>
+                        <div className="font-terminal font-semibold" style={{ color:"var(--foreground)" }}>{sourceMeta.rowCount.toLocaleString()}</div>
+                      </div>
+                      <div>
+                        <div className="uppercase tracking-wider mb-0.5" style={{ color:"var(--muted-foreground)" }}>Date range</div>
+                        <div className="font-terminal font-semibold" style={{ color:"var(--foreground)" }}>
+                          {sourceMeta.dateMin && sourceMeta.dateMax ? `${fmtShortDate(sourceMeta.dateMin)} – ${fmtShortDate(sourceMeta.dateMax)}` : "—"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="uppercase tracking-wider mb-0.5" style={{ color:"var(--muted-foreground)" }}>Markets</div>
+                        <div className="font-terminal font-semibold" style={{ color:"var(--foreground)" }}>{sourceMeta.markets.join(", ")}</div>
+                      </div>
+                      <div>
+                        <div className="uppercase tracking-wider mb-0.5" style={{ color:"var(--muted-foreground)" }}>Last updated</div>
+                        <div className="font-terminal font-semibold" style={{ color:"var(--foreground)" }}>{fmtDate(sourceMeta.lastUpdated)}</div>
+                      </div>
+                    </div>
+                  </div>
+                  <button onClick={handleRefresh} disabled={isRefreshing}
+                    className="flex items-center gap-2 text-xs px-4 py-2 rounded border font-medium flex-shrink-0"
+                    style={{ borderColor:"var(--border)", color:isRefreshing?"var(--muted-foreground)":"var(--foreground)", background:"var(--secondary)" }}>
+                    <RefreshCw className="w-3.5 h-3.5" style={{ animation: isRefreshing ? "spin 0.7s linear infinite" : undefined }} />
+                    {isRefreshing ? "Refreshing…" : "Refresh Data"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!sourceMeta && (
+              <div className="rounded-lg border p-5 flex items-center gap-4" style={{ background:"var(--card)", borderColor:"var(--border)" }}>
+                <Database className="w-8 h-8 flex-shrink-0" style={{ color:"var(--muted-foreground)", opacity:0.4 }} />
+                <div>
+                  <div className="text-sm font-medium" style={{ color:"var(--muted-foreground)" }}>No source connected</div>
+                  <div className="text-xs mt-0.5" style={{ color:"#6B6980" }}>Load demo data or upload a CSV to see source details here.</div>
+                </div>
+              </div>
+            )}
+
+            {/* Manual row form */}
             {showManual && (
-              <div className="rounded-lg border p-5 space-y-4" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
-                <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: "#C8A050" }}>Add Manual Row</p>
+              <div className="rounded-lg border p-5 space-y-4" style={{ background:"var(--card)", borderColor:"var(--border)" }}>
+                <p className="text-xs font-semibold uppercase tracking-widest" style={{ color:"#C8A050" }}>Add Manual Row</p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                   {[
                     { field:"date", label:"Date", type:"date" }, { field:"market", label:"Market", type:"text" },
@@ -932,36 +978,31 @@ export default function App() {
                     { field:"supplier", label:"Supplier", type:"text" }, { field:"destination", label:"Destination", type:"text" },
                   ].map(({ field, label, type }) => (
                     <div key={field}>
-                      <label className="block text-xs uppercase tracking-wider mb-1" style={{ color: "var(--muted-foreground)" }}>{label}</label>
+                      <label className="block text-xs uppercase tracking-wider mb-1" style={{ color:"var(--muted-foreground)" }}>{label}</label>
                       <input type={type} value={String((manualForm as Record<string,unknown>)[field] ?? "")}
                         onChange={e => setManualForm(p => ({ ...p, [field]: e.target.value }))}
                         className="w-full text-xs rounded px-2.5 py-1.5 focus:outline-none"
-                        style={{ background: "var(--background)", border: "0.5px solid var(--border)", color: "var(--foreground)" }} />
+                        style={{ background:"var(--background)", border:"0.5px solid var(--border)", color:"var(--foreground)" }} />
                     </div>
                   ))}
                 </div>
                 <div className="flex gap-2">
-                  <button onClick={addManualRow}
-                    className="text-xs px-4 py-1.5 rounded font-medium"
-                    style={{ background: "rgba(200,160,80,0.15)", border: "0.5px solid #C8A050", color: "#C8A050" }}>
-                    Add Row
-                  </button>
-                  <button onClick={() => setShowManual(false)}
-                    className="text-xs px-4 py-1.5 rounded font-medium"
-                    style={{ background: "var(--secondary)", border: "0.5px solid var(--border)", color: "var(--muted-foreground)" }}>
-                    Cancel
-                  </button>
+                  <button onClick={addManualRow} className="text-xs px-4 py-1.5 rounded font-medium"
+                    style={{ background:"rgba(200,160,80,0.15)", border:"0.5px solid #C8A050", color:"#C8A050" }}>Add Row</button>
+                  <button onClick={() => setShowManual(false)} className="text-xs px-4 py-1.5 rounded font-medium"
+                    style={{ background:"var(--secondary)", border:"0.5px solid var(--border)", color:"var(--muted-foreground)" }}>Cancel</button>
                 </div>
               </div>
             )}
 
-            <div className="rounded-lg border overflow-hidden" style={{ borderColor: "var(--border)" }}>
-              <div className="px-4 py-3 border-b flex items-center justify-between" style={{ background: "var(--card)", borderColor: "var(--border)" }}>
-                <span className="text-xs uppercase tracking-widest font-semibold" style={{ color: "#C8A050" }}>
-                  Raw Data <span style={{ color: "var(--muted-foreground)", textTransform: "none" }}>({data.length} rows)</span>
+            {/* Raw data table */}
+            <div className="rounded-lg border overflow-hidden" style={{ borderColor:"var(--border)" }}>
+              <div className="px-4 py-3 border-b flex items-center justify-between" style={{ background:"var(--card)", borderColor:"var(--border)" }}>
+                <span className="text-xs uppercase tracking-widest font-semibold" style={{ color:"#C8A050" }}>
+                  Raw Data <span style={{ color:"var(--muted-foreground)", textTransform:"none" }}>({data.length} rows)</span>
                 </span>
                 {data.length > 0 && (
-                  <button onClick={() => setData([])} className="text-xs flex items-center gap-1" style={{ color: "#EF4444" }}>
+                  <button onClick={() => { setData([]); setSourceMeta(null); }} className="text-xs flex items-center gap-1" style={{ color:"#EF4444" }}>
                     <X className="w-3 h-3" /> Clear
                   </button>
                 )}
@@ -969,168 +1010,156 @@ export default function App() {
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr style={{ borderBottom: "0.5px solid var(--border)" }}>
+                    <tr style={{ borderBottom:"0.5px solid var(--border)" }}>
                       {["Date","Market","Campaign","Device","Impressions","Clicks","Cost","Conversions","Revenue","Profit","Funnel Step"].map(h => (
-                        <th key={h} className="px-3 py-2 text-left uppercase tracking-wider font-medium whitespace-nowrap"
-                          style={{ color: "var(--muted-foreground)" }}>{h}</th>
+                        <th key={h} className="px-3 py-2 text-left uppercase tracking-wider font-medium whitespace-nowrap" style={{ color:"var(--muted-foreground)" }}>{h}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {data.slice(0, 50).map((r, i) => (
-                      <tr key={r.id || i} className={i % 2 === 0 ? "zebra-even" : "zebra-odd"}
-                        style={{ borderBottom: "0.5px solid var(--border)" }}>
-                        <td className="px-3 py-2" style={{ color: "var(--muted-foreground)" }}>{r.date}</td>
+                    {data.slice(0,50).map((r, i) => (
+                      <tr key={r.id||i} className={i%2===0?"zebra-even":"zebra-odd"} style={{ borderBottom:"0.5px solid var(--border)" }}>
+                        <td className="px-3 py-2" style={{ color:"var(--muted-foreground)" }}>{r.date}</td>
                         <td className="px-3 py-2 font-medium">{r.market}</td>
-                        <td className="px-3 py-2 max-w-[120px] truncate" style={{ color: "var(--muted-foreground)" }}>{r.campaign}</td>
+                        <td className="px-3 py-2 max-w-[120px] truncate" style={{ color:"var(--muted-foreground)" }}>{r.campaign}</td>
                         <td className="px-3 py-2">{r.device}</td>
                         <td className="px-3 py-2 font-terminal">{r.impressions.toLocaleString()}</td>
                         <td className="px-3 py-2 font-terminal">{r.clicks.toLocaleString()}</td>
-                        <td className="px-3 py-2 font-terminal">{fmt(r.cost, sym)}</td>
+                        <td className="px-3 py-2 font-terminal">{fmt(r.cost,sym)}</td>
                         <td className="px-3 py-2 font-terminal">{r.conversions}</td>
-                        <td className="px-3 py-2 font-terminal">{fmt(r.revenue, sym)}</td>
-                        <td className="px-3 py-2 font-terminal font-semibold" style={{ color: r.profit >= 0 ? "#4ADE80" : "#EF4444" }}>{fmt(r.profit, sym)}</td>
-                        <td className="px-3 py-2" style={{ color: "var(--muted-foreground)" }}>{r.funnelStep}</td>
+                        <td className="px-3 py-2 font-terminal">{fmt(r.revenue,sym)}</td>
+                        <td className="px-3 py-2 font-terminal font-semibold" style={{ color:r.profit>=0?"#4ADE80":"#EF4444" }}>{fmt(r.profit,sym)}</td>
+                        <td className="px-3 py-2" style={{ color:"var(--muted-foreground)" }}>{r.funnelStep}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                {!data.length && <div className="text-center py-14 text-sm" style={{ color: "var(--muted-foreground)" }}>No data loaded.</div>}
-                {data.length > 50 && <div className="text-center py-2 text-xs" style={{ color: "var(--muted-foreground)" }}>Showing 50 of {data.length} rows</div>}
+                {!data.length && <div className="text-center py-14 text-sm" style={{ color:"var(--muted-foreground)" }}>No data loaded.</div>}
+                {data.length > 50 && <div className="text-center py-2 text-xs" style={{ color:"var(--muted-foreground)" }}>Showing 50 of {data.length} rows</div>}
               </div>
             </div>
           </div>
         )}
 
-        {/* ── INSIGHTS TAB ─────────────────────────────────────────── */}
+        {/* ── INSIGHTS TAB ──────────────────────────────────────────── */}
         {activeTab === "insights" && (
           <div className="space-y-5">
-            {/* Controls */}
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div>
-                <h2 className="font-semibold text-sm uppercase tracking-widest" style={{ color: "#C8A050" }}>AI Insight Panel</h2>
-                <p className="text-xs mt-0.5" style={{ color: "var(--muted-foreground)" }}>AI-assisted, data-grounded recommendations</p>
+                <h2 className="font-semibold text-sm uppercase tracking-widest" style={{ color:"#C8A050" }}>AI Insight Panel</h2>
+                <p className="text-xs mt-0.5" style={{ color:"var(--muted-foreground)" }}>AI-assisted, data-grounded recommendations</p>
               </div>
               <div className="flex items-center gap-3">
-                <div className="flex rounded border overflow-hidden text-xs" style={{ borderColor: "var(--border)" }}>
+                <div className="flex rounded border overflow-hidden text-xs" style={{ borderColor:"var(--border)" }}>
                   {(["manager","specialist"] as const).map(t => (
                     <button key={t} onClick={() => setSettings(s => ({ ...s, summaryType: t }))}
                       className="px-3 py-1.5 capitalize font-medium transition-colors"
-                      style={{
-                        background: settings.summaryType === t ? "rgba(200,160,80,0.12)" : "var(--card)",
-                        color: settings.summaryType === t ? "#C8A050" : "var(--muted-foreground)",
-                        borderRight: t === "manager" ? "0.5px solid var(--border)" : undefined,
-                      }}>
+                      style={{ background:settings.summaryType===t?"rgba(200,160,80,0.12)":"var(--card)", color:settings.summaryType===t?"#C8A050":"var(--muted-foreground)", borderRight:t==="manager"?"0.5px solid var(--border)":undefined }}>
                       {t}
                     </button>
                   ))}
                 </div>
                 <button onClick={copySummary}
                   className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border font-medium"
-                  style={{ borderColor: "var(--border)", color: "var(--foreground)", background: "var(--secondary)" }}>
-                  {copied ? <><Check className="w-3.5 h-3.5" style={{ color: "#4ADE80" }} /> Copied</> : <><Copy className="w-3.5 h-3.5" /> Copy Summary</>}
+                  style={{ borderColor:"var(--border)", color:"var(--foreground)", background:"var(--secondary)" }}>
+                  {copied ? <><Check className="w-3.5 h-3.5" style={{ color:"#4ADE80" }} /> Copied</> : <><Copy className="w-3.5 h-3.5" /> Copy Summary</>}
                 </button>
               </div>
             </div>
 
-            <p className="text-xs italic" style={{ color: "#6B6980" }}>
-              The app calculates the KPIs first, then uses insight logic to explain what the numbers mean.
-            </p>
-
             {!data.length ? (
-              <div className="text-center py-24" style={{ color: "var(--muted-foreground)" }}>
+              <div className="text-center py-24" style={{ color:"var(--muted-foreground)" }}>
                 <Brain className="w-10 h-10 mx-auto mb-3 opacity-20" />
-                <p>Load data to generate insights. <button onClick={loadDemo} style={{ color: "#C8A050" }} className="underline">Load demo</button></p>
+                <p>Load data to generate insights. <button onClick={loadDemo} style={{ color:"#C8A050" }} className="underline">Load demo</button></p>
               </div>
             ) : insights ? (
               <>
-                {/* Pulse summary */}
-                <div className="rounded-lg border p-5 flex items-center gap-6"
-                  style={{ background: "var(--card)", borderColor: "var(--border)", borderLeft: "2px solid #C8A050" }}>
+                <div className="rounded-lg border p-5 flex items-start gap-6"
+                  style={{ background:"var(--card)", borderColor:"var(--border)", borderLeft:"2px solid #C8A050" }}>
                   <PulseRing score={score} size={88} />
-                  <div>
-                    <div className="text-xs uppercase tracking-widest mb-1" style={{ color: "#C8A050" }}>Overall Pulse Score</div>
-                    <div className="font-terminal text-3xl font-bold" style={{ color: status === "Strong" ? "#4ADE80" : status === "Good" ? "#4A9EFF" : status === "Warning" ? "#F59E0B" : "#EF4444" }}>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs uppercase tracking-widest mb-1" style={{ color:"#C8A050" }}>Overall Pulse Score</div>
+                    <div className="font-terminal text-3xl font-bold" style={{ color:status==="Strong"?"#4ADE80":status==="Good"?"#4A9EFF":status==="Warning"?"#F59E0B":"#EF4444" }}>
                       {status}
                     </div>
-                    <div className="flex gap-4 mt-1.5 text-xs font-terminal" style={{ color: "var(--muted-foreground)" }}>
+                    <div className="flex gap-4 mt-1.5 text-xs font-terminal" style={{ color:"var(--muted-foreground)" }}>
                       <span>ROAS {fmtX(kpis.roas)}</span>
                       <span>CVR {fmtPct(kpis.cvr)}</span>
-                      <span>Profit {fmt(kpis.profit, sym)}</span>
+                      <span>Profit {fmt(kpis.profit,sym)}</span>
                       <span>Margin {fmtPct(kpis.profitMargin)}</span>
                     </div>
+                    {/* ── Data source attribution ── */}
+                    {insightAttribution && (
+                      <div className="mt-3 flex items-center gap-1.5 text-xs" style={{ color:"#6B6980" }}>
+                        <Database className="w-3 h-3 flex-shrink-0" />
+                        <span>Analysis based on: {insightAttribution}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Alerts */}
                 {insights.hasAlerts && (
                   <InsightCard title="⚠ Alerts" alertStyle>
                     <ul className="space-y-2">
-                      {insights.alerts.map((a, i) => (
+                      {insights.alerts.map((a,i) => (
                         <li key={i} className="flex items-start gap-2 text-sm">
-                          <XCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: i === 0 && a.includes("Overall") ? "#C8A050" : "#EF4444" }} />
-                          <span style={{ color: "#F0EEE8", lineHeight: 1.6 }}>{a}</span>
+                          <XCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color:i===0&&a.includes("Overall")?"#C8A050":"#EF4444" }} />
+                          <span style={{ color:"#F0EEE8", lineHeight:1.6 }}>{a}</span>
                         </li>
                       ))}
                     </ul>
                   </InsightCard>
                 )}
 
-                {/* Executive Summary */}
                 <InsightCard title="Executive Summary">
-                  <p className="text-sm" style={{ color: "#F0EEE8", lineHeight: 1.7 }}>{insights.executive}</p>
+                  <p className="text-sm" style={{ color:"#F0EEE8", lineHeight:1.7 }}>{insights.executive}</p>
                 </InsightCard>
 
-                {/* Main Diagnosis */}
                 <InsightCard title="Main Diagnosis">
-                  <p className="text-sm" style={{ color: "#F0EEE8", lineHeight: 1.7 }}>{insights.diagnosis}</p>
+                  <p className="text-sm" style={{ color:"#F0EEE8", lineHeight:1.7 }}>{insights.diagnosis}</p>
                 </InsightCard>
 
-                {/* Likely Causes */}
                 <InsightCard title="Likely Causes">
                   <ul className="space-y-2">
-                    {insights.causes.map((c, i) => (
+                    {insights.causes.map((c,i) => (
                       <li key={i} className="flex items-start gap-2 text-sm">
-                        <span style={{ color: "#C8A050", flexShrink: 0, marginTop: "0.15em" }}>▸</span>
-                        <span style={{ color: "#F0EEE8", lineHeight: 1.6 }}>{c}</span>
+                        <span style={{ color:"#C8A050", flexShrink:0, marginTop:"0.15em" }}>▸</span>
+                        <span style={{ color:"#F0EEE8", lineHeight:1.6 }}>{c}</span>
                       </li>
                     ))}
                   </ul>
                 </InsightCard>
 
-                {/* Recommended Actions */}
                 <InsightCard title="Recommended Actions">
                   <ol className="space-y-2">
-                    {insights.actions.map((a, i) => (
+                    {insights.actions.map((a,i) => (
                       <li key={i} className="flex items-start gap-2.5 text-sm">
-                        <span className="font-terminal font-bold flex-shrink-0 mt-0.5" style={{ color: "#C8A050", minWidth: "1.2em" }}>{i + 1}.</span>
-                        <span style={{ color: "#F0EEE8", lineHeight: 1.6 }}>{a}</span>
+                        <span className="font-terminal font-bold flex-shrink-0 mt-0.5" style={{ color:"#C8A050", minWidth:"1.2em" }}>{i+1}.</span>
+                        <span style={{ color:"#F0EEE8", lineHeight:1.6 }}>{a}</span>
                       </li>
                     ))}
                   </ol>
                 </InsightCard>
 
-                {/* A/B Tests */}
                 {insights.abTests.length > 0 && (
                   <InsightCard title="Suggested A/B Tests">
                     <ul className="space-y-2">
-                      {insights.abTests.map((t, i) => (
+                      {insights.abTests.map((t,i) => (
                         <li key={i} className="flex items-start gap-2 text-sm">
-                          <span style={{ color: "#4A9EFF", flexShrink: 0 }}>→</span>
-                          <span style={{ color: "#F0EEE8", lineHeight: 1.6 }}>{t}</span>
+                          <span style={{ color:"#4A9EFF", flexShrink:0 }}>→</span>
+                          <span style={{ color:"#F0EEE8", lineHeight:1.6 }}>{t}</span>
                         </li>
                       ))}
                     </ul>
                   </InsightCard>
                 )}
 
-                {/* Risks */}
                 <InsightCard title="Risks to Watch">
                   <ul className="space-y-2">
-                    {insights.risks.map((r, i) => (
+                    {insights.risks.map((r,i) => (
                       <li key={i} className="flex items-start gap-2 text-sm">
-                        <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color: "#F59E0B" }} />
-                        <span style={{ color: "#F0EEE8", lineHeight: 1.6 }}>{r}</span>
+                        <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color:"#F59E0B" }} />
+                        <span style={{ color:"#F0EEE8", lineHeight:1.6 }}>{r}</span>
                       </li>
                     ))}
                   </ul>
@@ -1140,123 +1169,92 @@ export default function App() {
           </div>
         )}
 
-        {/* ── SETTINGS TAB ─────────────────────────────────────────── */}
+        {/* ── SETTINGS TAB ──────────────────────────────────────────── */}
         {activeTab === "settings" && (
-          <div className="space-y-5 max-w-xl">
-            <h2 className="font-semibold text-sm uppercase tracking-widest" style={{ color: "#C8A050" }}>Settings</h2>
+          <div className="space-y-5 max-w-2xl">
+            <h2 className="font-semibold text-sm uppercase tracking-widest" style={{ color:"#C8A050" }}>Settings</h2>
 
+            {/* Basic settings */}
             {[
-              {
-                label: "Default Currency",
-                content: (
-                  <div className="flex gap-2">
-                    {(["EUR","USD","GBP"] as const).map(c => (
-                      <button key={c} onClick={() => setSettings(s => ({ ...s, currency: c }))}
-                        className="px-4 py-1.5 rounded text-xs font-medium border uppercase tracking-wider transition-colors"
-                        style={settings.currency === c
-                          ? { background:"rgba(200,160,80,0.12)", borderColor:"#C8A050", color:"#C8A050" }
-                          : { background:"var(--secondary)", borderColor:"var(--border)", color:"var(--muted-foreground)" }}>
-                        {c} {CURRENCIES[c]}
-                      </button>
-                    ))}
-                  </div>
-                ),
-              },
-              {
-                label: "Summary Type",
-                content: (
-                  <div className="flex gap-2">
-                    {(["manager","specialist"] as const).map(t => (
-                      <button key={t} onClick={() => setSettings(s => ({ ...s, summaryType: t }))}
-                        className="px-4 py-1.5 rounded text-xs font-medium border capitalize tracking-wider transition-colors"
-                        style={settings.summaryType === t
-                          ? { background:"rgba(200,160,80,0.12)", borderColor:"#C8A050", color:"#C8A050" }
-                          : { background:"var(--secondary)", borderColor:"var(--border)", color:"var(--muted-foreground)" }}>
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                ),
-              },
-              {
-                label: "Theme",
-                content: (
-                  <div className="flex gap-2">
-                    {(["dark","light"] as const).map(t => (
-                      <button key={t} onClick={() => setSettings(s => ({ ...s, theme: t }))}
-                        className="px-4 py-1.5 rounded text-xs font-medium border capitalize tracking-wider transition-colors"
-                        style={settings.theme === t
-                          ? { background:"rgba(200,160,80,0.12)", borderColor:"#C8A050", color:"#C8A050" }
-                          : { background:"var(--secondary)", borderColor:"var(--border)", color:"var(--muted-foreground)" }}>
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                ),
-              },
-              {
-                label: "AI Mode",
-                content: (
-                  <div className="flex gap-2">
-                    <span className="px-4 py-1.5 rounded text-xs font-medium border uppercase tracking-wider"
-                      style={{ background:"rgba(200,160,80,0.08)", borderColor:"#C8A050", color:"#C8A050" }}>
-                      Simulated (Active)
-                    </span>
-                    <span className="px-4 py-1.5 rounded text-xs font-medium border uppercase tracking-wider opacity-40"
-                      style={{ borderColor:"var(--border)", color:"var(--muted-foreground)" }}>
-                      Real API (Coming Soon)
-                    </span>
-                  </div>
-                ),
-              },
-              {
-                label: "AI Provider",
-                content: (
-                  <div className="flex gap-2">
-                    {["OpenAI","Claude","Gemini"].map(p => (
-                      <span key={p} className="px-4 py-1.5 rounded text-xs border opacity-40 uppercase tracking-wider"
-                        style={{ borderColor:"var(--border)", color:"var(--muted-foreground)" }}>
-                        {p}
-                      </span>
-                    ))}
-                  </div>
-                ),
-              },
-              {
-                label: "Data Connections",
-                content: (
-                  <div className="flex flex-wrap gap-2">
-                    {[
-                      { name:"CSV", active:true }, { name:"Excel", active:true }, { name:"Manual", active:true },
-                      { name:"Google Ads", active:false }, { name:"Meta Ads", active:false },
-                      { name:"GA4", active:false }, { name:"CRM", active:false },
-                    ].map(({ name, active }) => (
-                      <span key={name} className="px-3 py-1 rounded text-xs border font-medium uppercase tracking-wider"
-                        style={active
-                          ? { borderColor:"#4ADE80", color:"#4ADE80", background:"rgba(74,222,128,0.06)" }
-                          : { borderColor:"var(--border)", color:"var(--muted-foreground)", opacity:0.45 }}>
-                        {name} {active ? "● Active" : "○ Soon"}
-                      </span>
-                    ))}
-                  </div>
-                ),
-              },
+              { label:"Default Currency", content:(
+                <div className="flex gap-2">
+                  {(["EUR","USD","GBP"] as const).map(c => (
+                    <button key={c} onClick={() => setSettings(s => ({ ...s, currency:c }))}
+                      className="px-4 py-1.5 rounded text-xs font-medium border uppercase tracking-wider"
+                      style={settings.currency===c?{background:"rgba(200,160,80,0.12)",borderColor:"#C8A050",color:"#C8A050"}:{background:"var(--secondary)",borderColor:"var(--border)",color:"var(--muted-foreground)"}}>
+                      {c} {CURRENCIES[c]}
+                    </button>
+                  ))}
+                </div>
+              )},
+              { label:"Summary Type", content:(
+                <div className="flex gap-2">
+                  {(["manager","specialist"] as const).map(t => (
+                    <button key={t} onClick={() => setSettings(s => ({ ...s, summaryType:t }))}
+                      className="px-4 py-1.5 rounded text-xs font-medium border capitalize tracking-wider"
+                      style={settings.summaryType===t?{background:"rgba(200,160,80,0.12)",borderColor:"#C8A050",color:"#C8A050"}:{background:"var(--secondary)",borderColor:"var(--border)",color:"var(--muted-foreground)"}}>
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              )},
+              { label:"AI Mode", content:(
+                <div className="flex gap-2">
+                  <span className="px-4 py-1.5 rounded text-xs font-medium border uppercase tracking-wider" style={{ background:"rgba(200,160,80,0.08)",borderColor:"#C8A050",color:"#C8A050" }}>Simulated (Active)</span>
+                  <span className="px-4 py-1.5 rounded text-xs font-medium border uppercase tracking-wider opacity-40" style={{ borderColor:"var(--border)",color:"var(--muted-foreground)" }}>Real API (Coming Soon)</span>
+                </div>
+              )},
+              { label:"AI Provider", content:(
+                <div className="flex gap-2">
+                  {["OpenAI","Claude","Gemini"].map(p => (
+                    <span key={p} className="px-4 py-1.5 rounded text-xs border opacity-40 uppercase tracking-wider" style={{ borderColor:"var(--border)",color:"var(--muted-foreground)" }}>{p}</span>
+                  ))}
+                </div>
+              )},
             ].map(({ label, content }) => (
               <div key={label} className="rounded-lg border p-5" style={{ background:"var(--card)", borderColor:"var(--border)" }}>
                 <div className="text-xs uppercase tracking-widest font-medium mb-3" style={{ color:"var(--muted-foreground)" }}>{label}</div>
                 {content}
               </div>
             ))}
+
+            {/* Data Connections — expanded cards */}
+            <div className="rounded-lg border overflow-hidden" style={{ borderColor:"var(--border)" }}>
+              <div className="px-5 py-3 border-b" style={{ background:"var(--card)", borderColor:"var(--border)" }}>
+                <div className="text-xs uppercase tracking-widest font-medium" style={{ color:"var(--muted-foreground)" }}>Data Connections</div>
+              </div>
+              <div className="p-4 space-y-3" style={{ background:"var(--card)" }}>
+                {CONNECTORS.map(conn => (
+                  <ConnectorSettingsCard key={conn.id} conn={conn} onNotify={setNotifyConn} />
+                ))}
+              </div>
+            </div>
+
+            {/* API-ready architecture badge */}
+            <div className="rounded-lg border p-5 flex items-start gap-3" style={{ background:"#0E0E16", borderColor:"var(--border)" }}>
+              <Link className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color:"#C8A050" }} />
+              <div>
+                <div className="text-xs uppercase tracking-widest font-semibold mb-1" style={{ color:"#C8A050" }}>API-Ready Architecture</div>
+                <p className="text-xs" style={{ color:"var(--muted-foreground)", lineHeight:1.7 }}>
+                  Built with a normalised data layer. Any connected source feeds the same KPI engine and insight logic. Adding a new connector — Google Ads, Meta, GA4, or a custom API — requires only a mapping layer; all scoring, pattern detection, and insight generation works immediately.
+                </p>
+              </div>
+            </div>
           </div>
         )}
       </main>
 
       {/* Footer */}
       <footer className="border-t mt-12" style={{ borderColor:"var(--border)" }}>
-        <div className="max-w-screen-xl mx-auto px-5 py-8 text-center space-y-3">
+        <div className="max-w-screen-xl mx-auto px-5 py-8 text-center space-y-4">
           <p className="text-sm italic" style={{ color:"var(--muted-foreground)", fontFamily:"Georgia, serif" }}>
             "Performance Pulse was built to reflect how performance marketing decisions should work: data first, diagnosis second, action third."
           </p>
+          {/* API-ready footnote */}
+          <div className="flex items-center justify-center gap-2 text-xs" style={{ color:"#6B6980" }}>
+            <Database className="w-3 h-3" />
+            <span>Built with a normalised data layer. Any connected source feeds the same KPI engine and insight logic.</span>
+          </div>
           <div className="flex flex-wrap justify-center gap-2">
             {["Performance marketing logic","KPI analysis","CRO thinking","Dashboard design","AI-assisted insight generation","API-ready architecture","Front-end development","Data normalisation"].map(tag => (
               <span key={tag} className="text-xs px-2 py-0.5 rounded border"
@@ -1267,6 +1265,12 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      {/* Notify Me modal */}
+      {notifyConn && <NotifyModal connector={notifyConn} onClose={() => setNotifyConn(null)} />}
+
+      {/* Spin keyframe for refresh icon */}
+      <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
     </div>
   );
 }

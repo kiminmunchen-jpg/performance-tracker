@@ -1,0 +1,101 @@
+Add a Data Sources / API Connections section to the landing page 
+of Performance Pulse, between the three input method cards and 
+the three feature icons at the bottom.
+
+The section should be titled "Connect Your Data" or 
+"Data Sources" with a subtitle like:
+"Connect directly to your marketing platforms. 
+Pull live data automatically — no CSV export needed."
+
+Design it as a grid of connector cards. Each card should show:
+- Platform logo area (use a relevant icon from lucide-react 
+  or a simple styled abbreviation badge)
+- Platform name
+- Short description (one line)
+- Status badge: "Active" (green) or "Coming Soon" (amber)
+- A button: "Connect" if active, "Notify Me" if coming soon
+
+Active connectors (these work now):
+1. CSV Upload
+   "Upload any CSV export from your ad platform"
+   Status: Active
+
+2. Excel / XLSX
+   "Upload Excel reports directly"
+   Status: Active
+
+3. Manual Entry
+   "Enter campaign data row by row"
+   Status: Active
+
+Coming Soon connectors:
+4. Google Ads
+   "Pull campaign, ad group and keyword data automatically"
+   Status: Coming Soon
+
+5. Meta Ads
+   "Connect Facebook and Instagram campaign data"
+   Status: Coming Soon
+
+6. Google Analytics 4
+   "Import funnel and conversion data from GA4"
+   Status: Coming Soon
+
+7. Microsoft Advertising
+   "Bing Ads campaign performance data"
+   Status: Coming Soon
+
+8. Kayak / Skyscanner API
+   "Connect metasearch channel performance directly"
+   Status: Coming Soon
+
+9. HubSpot CRM
+   "Pull lead and pipeline data to enrich campaign analysis"
+   Status: Coming Soon
+
+10. Custom API Endpoint
+    "Map any JSON API response to the Performance Pulse 
+    data structure"
+    Status: Coming Soon
+
+Layout:
+- Show Active connectors first, then Coming Soon
+- Use a 3-column grid on desktop, 2-column on tablet, 
+  1-column on mobile
+- Active cards should feel distinct — slightly brighter 
+  border or accent
+- Coming Soon cards should be slightly muted but still 
+  professional, not greyed out completely
+
+Below the connector grid, add a small architectural note:
+"All data sources — whether uploaded, entered manually, 
+or pulled via API — are normalised into the same internal 
+structure before KPI calculation. This means any new 
+connector works with the existing insight engine 
+automatically."
+
+Show this as a simple flow diagram using divs/flexbox:
+CSV · Excel · Manual Entry · Google Ads · Meta · GA4 · Custom API
+→ Normalise
+→ Calculate KPIs
+→ Detect Patterns  
+→ AI Insights
+→ Dashboard
+
+Also add a "Notify Me" modal or inline form. When a user 
+clicks "Notify Me" on any Coming Soon connector, show a 
+small modal or inline expanded area with:
+- "We'll let you know when [Platform] is ready to connect."
+- An email input field
+- A submit button
+- On submit: show "You're on the list." confirmation 
+  (no backend needed, just UI state)
+
+The Kayak and Skyscanner cards are important — keep them 
+visible. They signal that this tool is built for travel 
+and metasearch performance marketing specifically, 
+not just generic ecommerce.
+
+Style should match the existing dark dashboard aesthetic. 
+Use the same card styling, border radius, and colour 
+palette as the rest of the app.
