@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useRef } from "react";
+import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import Papa from "papaparse";
 import {
   LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid,
@@ -287,6 +287,125 @@ function generateInsight(kpis: KPIs, segments: SegmentRow[], summaryType: "manag
   return { alerts, executive, diagnosis, causes, actions, abTests, risks, hasAlerts };
 }
 
+// ─── AI Prompt Builder ────────────────────────────────────────────────────────
+// Constructs the prompts sent to the real AI API.
+// The simulated engine above is always kept as a fallback.
+
+const SYSTEM_PROMPT = `You are a senior performance marketing analyst with deep expertise in paid search, CRO, and funnel optimisation. You diagnose campaign data and give direct, specific, actionable recommendations. You always reference actual numbers. You never give generic advice. You flag critical and underperforming segments first, even when the overall portfolio score looks healthy.`;
+
+function buildInsightPrompt(
+  kpis: KPIs,
+  segments: SegmentRow[],
+  patterns: Pattern[],
+  summaryType: "manager" | "specialist",
+  sym: string,
+  score: number,
+): { systemPrompt: string; userPrompt: string } {
+  const f  = (n: number | null, d = 0) => n !== null ? `${sym}${Math.abs(n).toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d })}` : "N/A";
+  const fp = (n: number | null) => n !== null ? (n * 100).toFixed(1) + "%" : "N/A";
+  const fx = (n: number | null) => n !== null ? n.toFixed(2) + "x" : "N/A";
+
+  const sortedSegs = [...segments].sort((a, b) => a.pulseScore - b.pulseScore);
+  const markets    = [...new Set(segments.map(s => s.market))];
+
+  const segLines = sortedSegs.map(s =>
+    `- ${s.market} / ${s.campaign} (${s.device}): Spend ${f(s.cost)}, CVR ${fp(s.cvr)}, ROAS ${fx(s.roas)}, Profit ${f(s.profit)}, Pulse ${s.pulseScore}/100, Status: ${s.status}`
+  ).join("\n");
+
+  const patLines = patterns.length > 0
+    ? patterns.map(p => `- [${p.type.toUpperCase()}] ${p.text}`).join("\n")
+    : "- No specific patterns detected";
+
+  const summaryInstruction = summaryType === "manager"
+    ? `Write as if briefing a Head of Marketing who has 3 minutes. No KPI acronyms unless explained. Focus on: financial risk, scaling decisions, what to do today. Use plain business language.`
+    : `Write for a performance marketer who will act on this immediately. Include specific KPI values, what threshold they should be at, which segments to prioritise, and exactly what to test or change.`;
+
+  const userPrompt = [
+    `PORTFOLIO OVERVIEW`,
+    `- Total spend: ${f(kpis.cost)}, Revenue: ${f(kpis.revenue)}, Profit: ${f(kpis.profit)}`,
+    `- ROAS: ${fx(kpis.roas)}, CVR: ${fp(kpis.cvr)}, CPA: ${f(kpis.cpa)}, CTR: ${fp(kpis.ctr)}`,
+    `- Pulse Score: ${score}/100 (${pulseStatus(score)})`,
+    `- Markets: ${markets.join(", ")} | Segments: ${segments.length}`,
+    ``,
+    `SEGMENT BREAKDOWN (sorted by Pulse Score ascending — worst first)`,
+    segLines,
+    ``,
+    `DETECTED PATTERNS`,
+    patLines,
+    ``,
+    `SUMMARY TYPE: ${summaryType.toUpperCase()}`,
+    summaryInstruction,
+    ``,
+    `OUTPUT FORMAT INSTRUCTION`,
+    `Structure your response with these exact section headers on their own lines:`,
+    ``,
+    `ALERTS:`,
+    `EXECUTIVE SUMMARY:`,
+    `MAIN DIAGNOSIS:`,
+    `LIKELY CAUSES:`,
+    `RECOMMENDED ACTIONS:`,
+    `SUGGESTED AB TESTS:`,
+    `RISKS TO WATCH:`,
+    ``,
+    `Under each header write the content. Use bullet points starting with - for lists. Keep each section focused and practical.`,
+  ].join("\n");
+
+  return { systemPrompt: SYSTEM_PROMPT, userPrompt };
+}
+
+// ─── AI Response Parser ───────────────────────────────────────────────────────
+
+function parseAIResponse(text: string): InsightSections {
+  const HEADERS = [
+    "ALERTS",
+    "EXECUTIVE SUMMARY",
+    "MAIN DIAGNOSIS",
+    "LIKELY CAUSES",
+    "RECOMMENDED ACTIONS",
+    "SUGGESTED AB TESTS",
+    "RISKS TO WATCH",
+  ];
+
+  const sections: Record<string, string[]> = {};
+  let current = "";
+
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim().toUpperCase().replace(/:$/, "");
+    const matched = HEADERS.find(h => trimmed === h || trimmed.startsWith(h + ":"));
+    if (matched) {
+      current = matched;
+      if (!sections[current]) sections[current] = [];
+    } else if (current) {
+      sections[current] = [...(sections[current] ?? []), line];
+    }
+  }
+
+  const getBullets = (key: string): string[] =>
+    (sections[key] ?? [])
+      .map(l => l.trim())
+      .filter(l => l.startsWith("-") || /^\d+\./.test(l))
+      .map(l => l.replace(/^[-\d.]+\s*/, "").trim())
+      .filter(Boolean);
+
+  const getParagraph = (key: string): string =>
+    (sections[key] ?? []).map(l => l.trim()).filter(Boolean).join(" ").trim();
+
+  const rawAlerts = getBullets("ALERTS");
+  const alertPara = getParagraph("ALERTS");
+  const allAlerts = rawAlerts.length > 0 ? rawAlerts : alertPara ? [alertPara] : [];
+
+  return {
+    alerts:    allAlerts,
+    executive: getParagraph("EXECUTIVE SUMMARY"),
+    diagnosis: getParagraph("MAIN DIAGNOSIS"),
+    causes:    getBullets("LIKELY CAUSES"),
+    actions:   getBullets("RECOMMENDED ACTIONS"),
+    abTests:   getBullets("SUGGESTED AB TESTS"),
+    risks:     getBullets("RISKS TO WATCH"),
+    hasAlerts: allAlerts.length > 0,
+  };
+}
+
 // ─── Format Helpers ───────────────────────────────────────────────────────────
 
 const CURRENCIES: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" };
@@ -474,6 +593,11 @@ export default function App() {
   const [sortDir, setSortDir]       = useState<"asc" | "desc">("desc");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [notifyConn, setNotifyConn] = useState<Connector | null>(null);
+  // AI insight state
+  const [aiInsight, setAiInsight]   = useState<InsightSections | null>(null);
+  const [aiLoading, setAiLoading]   = useState(false);
+  const [aiMode, setAiMode]         = useState<"ai" | "offline" | "idle">("idle");
+  const lastFetchKey = useRef("");
   const fileRef = useRef<HTMLInputElement>(null);
   const sym = CURRENCIES[settings.currency] ?? "€";
 
@@ -567,11 +691,54 @@ export default function App() {
   const segs    = computed?.segs ?? [];
   const insights = computed?.insights;
 
+  // The "active" insight is either the AI response or the simulated fallback
+  const activeInsights: InsightSections | undefined = aiInsight ?? insights;
+
+  const triggerAIFetch = useCallback(async (kpis: KPIs, segments: SegmentRow[], overallScore: number, summaryType: "manager" | "specialist") => {
+    setAiLoading(true);
+    setAiInsight(null);
+    const patterns = detectPatterns(kpis);
+    const { systemPrompt, userPrompt } = buildInsightPrompt(kpis, segments, patterns, summaryType, sym, overallScore);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 16000);
+    try {
+      const res = await fetch("/api/insights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ systemPrompt, userPrompt }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`api-${res.status}`);
+      const json = await res.json() as { text?: string };
+      if (!json.text) throw new Error("empty");
+      setAiInsight(parseAIResponse(json.text));
+      setAiMode("ai");
+    } catch {
+      clearTimeout(timer);
+      setAiInsight(null);
+      setAiMode("offline");
+    } finally {
+      setAiLoading(false);
+    }
+  }, [sym]);
+
+  // Auto-fetch when the Insights tab becomes active, or when summaryType changes while on it
+  useEffect(() => {
+    if (activeTab !== "insights" || !computed) return;
+    const key = `${settings.summaryType}|${data.length}`;
+    if (lastFetchKey.current === key && aiMode !== "idle") return;
+    lastFetchKey.current = key;
+    void triggerAIFetch(computed.filtKPIs, computed.rawSegs, computed.overallScore, settings.summaryType);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, settings.summaryType, data.length]);
+
   const copySummary = useCallback(() => {
-    if (!insights) return;
-    const lines = ["PERFORMANCE PULSE — AI INSIGHT SUMMARY", "═".repeat(45), insights.hasAlerts ? ["ALERTS", "─".repeat(20), ...insights.alerts].join("\n") : "", ["EXECUTIVE SUMMARY", "─".repeat(20), insights.executive].join("\n"), ["DIAGNOSIS", "─".repeat(20), insights.diagnosis].join("\n"), ["LIKELY CAUSES", "─".repeat(20), insights.causes.map(c => `• ${c}`).join("\n")].join("\n"), ["RECOMMENDED ACTIONS", "─".repeat(20), insights.actions.map(a => `→ ${a}`).join("\n")].join("\n"), ["RISKS", "─".repeat(20), insights.risks.map(r => `• ${r}`).join("\n")].join("\n"), "", "AI-assisted, data-grounded recommendations"].filter(Boolean).join("\n\n");
+    if (!activeInsights) return;
+    const src = aiMode === "ai" ? "AI-powered analysis" : "Simulated analysis (offline fallback)";
+    const lines = ["PERFORMANCE PULSE — AI INSIGHT SUMMARY", "═".repeat(45), activeInsights.hasAlerts ? ["ALERTS", "─".repeat(20), ...activeInsights.alerts].join("\n") : "", ["EXECUTIVE SUMMARY", "─".repeat(20), activeInsights.executive].join("\n"), ["DIAGNOSIS", "─".repeat(20), activeInsights.diagnosis].join("\n"), ["LIKELY CAUSES", "─".repeat(20), activeInsights.causes.map(c => `• ${c}`).join("\n")].join("\n"), ["RECOMMENDED ACTIONS", "─".repeat(20), activeInsights.actions.map(a => `→ ${a}`).join("\n")].join("\n"), ["RISKS", "─".repeat(20), activeInsights.risks.map(r => `• ${r}`).join("\n")].join("\n"), "", src].filter(Boolean).join("\n\n");
     navigator.clipboard.writeText(lines).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
-  }, [insights]);
+  }, [activeInsights, aiMode]);
 
   const handleSort = (col: string) => { if (sortCol === col) setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol(col); setSortDir("desc"); } };
 
@@ -1044,12 +1211,35 @@ export default function App() {
         {/* ── INSIGHTS TAB ──────────────────────────────────────────── */}
         {activeTab === "insights" && (
           <div className="space-y-5">
+
+            {/* Header row */}
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div>
                 <h2 className="font-semibold text-sm uppercase tracking-widest" style={{ color:"#C8A050" }}>AI Insight Panel</h2>
-                <p className="text-xs mt-0.5" style={{ color:"var(--muted-foreground)" }}>AI-assisted, data-grounded recommendations</p>
+                {/* AI / Offline status pill */}
+                <div className="flex items-center gap-1.5 mt-1">
+                  {aiLoading ? (
+                    <span className="flex items-center gap-1.5 text-xs" style={{ color:"#6B6980" }}>
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                      Analysing with AI…
+                    </span>
+                  ) : aiMode === "ai" ? (
+                    <span className="flex items-center gap-1.5 text-xs" style={{ color:"#4ADE80" }}>
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background:"#4ADE80", boxShadow:"0 0 5px #4ADE80" }} />
+                      AI Analysis
+                    </span>
+                  ) : aiMode === "offline" ? (
+                    <span className="flex items-center gap-1.5 text-xs" style={{ color:"#6B6980" }}>
+                      <span className="w-1.5 h-1.5 rounded-full bg-gray-500" />
+                      Offline Analysis
+                    </span>
+                  ) : (
+                    <span className="text-xs" style={{ color:"var(--muted-foreground)" }}>AI-assisted, data-grounded recommendations</span>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
+                {/* Manager / Specialist toggle */}
                 <div className="flex rounded border overflow-hidden text-xs" style={{ borderColor:"var(--border)" }}>
                   {(["manager","specialist"] as const).map(t => (
                     <button key={t} onClick={() => setSettings(s => ({ ...s, summaryType: t }))}
@@ -1059,6 +1249,22 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+                {/* Regenerate button */}
+                {data.length > 0 && (
+                  <button
+                    onClick={() => {
+                      if (aiLoading || !computed) return;
+                      lastFetchKey.current = "";
+                      void triggerAIFetch(computed.filtKPIs, computed.rawSegs, computed.overallScore, settings.summaryType);
+                    }}
+                    disabled={aiLoading}
+                    className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border font-medium transition-opacity"
+                    style={{ borderColor:"#C8A050", color:"#C8A050", background:"rgba(200,160,80,0.07)", opacity: aiLoading ? 0.5 : 1 }}>
+                    <RefreshCw className={`w-3.5 h-3.5 ${aiLoading ? "animate-spin" : ""}`} />
+                    {aiLoading ? "Analysing…" : "Regenerate"}
+                  </button>
+                )}
+                {/* Copy button */}
                 <button onClick={copySummary}
                   className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border font-medium"
                   style={{ borderColor:"var(--border)", color:"var(--foreground)", background:"var(--secondary)" }}>
@@ -1067,13 +1273,45 @@ export default function App() {
               </div>
             </div>
 
+            {/* No data state */}
             {!data.length ? (
               <div className="text-center py-24" style={{ color:"var(--muted-foreground)" }}>
                 <Brain className="w-10 h-10 mx-auto mb-3 opacity-20" />
                 <p>Load data to generate insights. <button onClick={loadDemo} style={{ color:"#C8A050" }} className="underline">Load demo</button></p>
               </div>
-            ) : insights ? (
+
+            /* Loading skeleton */
+            ) : aiLoading ? (
+              <div className="space-y-4">
+                {/* Pulse ring hero — skeleton */}
+                <div className="rounded-lg border p-5 flex items-start gap-6 animate-pulse"
+                  style={{ background:"var(--card)", borderColor:"var(--border)", borderLeft:"2px solid #C8A050" }}>
+                  <div className="w-[88px] h-[88px] rounded-full flex-shrink-0" style={{ background:"rgba(200,160,80,0.08)" }} />
+                  <div className="flex-1 space-y-3 py-2">
+                    <div className="h-2.5 w-32 rounded" style={{ background:"rgba(200,160,80,0.15)" }} />
+                    <div className="h-6 w-24 rounded" style={{ background:"rgba(200,160,80,0.10)" }} />
+                    <div className="h-2 w-56 rounded" style={{ background:"rgba(255,255,255,0.05)" }} />
+                  </div>
+                </div>
+                {/* Text card skeletons */}
+                {[140, 100, 120, 90, 110].map((h, i) => (
+                  <div key={i} className="rounded-lg border p-5 space-y-3 animate-pulse"
+                    style={{ background:"var(--card)", borderColor:"var(--border)" }}>
+                    <div className="h-2.5 w-36 rounded" style={{ background:"rgba(200,160,80,0.12)" }} />
+                    <div className="space-y-2">
+                      {Array.from({ length: Math.ceil(h / 30) }).map((_, j) => (
+                        <div key={j} className="h-2 rounded" style={{ background:"rgba(255,255,255,0.05)", width: j === 0 ? "90%" : j % 2 === 0 ? "75%" : "85%" }} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <p className="text-center text-xs" style={{ color:"#6B6980" }}>AI is reading your campaign data — this takes a few seconds…</p>
+              </div>
+
+            /* Insights content (AI or simulated fallback) */
+            ) : activeInsights ? (
               <>
+                {/* Hero card */}
                 <div className="rounded-lg border p-5 flex items-start gap-6"
                   style={{ background:"var(--card)", borderColor:"var(--border)", borderLeft:"2px solid #C8A050" }}>
                   <PulseRing score={score} size={88} />
@@ -1088,7 +1326,6 @@ export default function App() {
                       <span>Profit {fmt(kpis.profit,sym)}</span>
                       <span>Margin {fmtPct(kpis.profitMargin)}</span>
                     </div>
-                    {/* ── Data source attribution ── */}
                     {insightAttribution && (
                       <div className="mt-3 flex items-center gap-1.5 text-xs" style={{ color:"#6B6980" }}>
                         <Database className="w-3 h-3 flex-shrink-0" />
@@ -1098,10 +1335,10 @@ export default function App() {
                   </div>
                 </div>
 
-                {insights.hasAlerts && (
+                {activeInsights.hasAlerts && (
                   <InsightCard title="⚠ Alerts" alertStyle>
                     <ul className="space-y-2">
-                      {insights.alerts.map((a,i) => (
+                      {activeInsights.alerts.map((a,i) => (
                         <li key={i} className="flex items-start gap-2 text-sm">
                           <XCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color:i===0&&a.includes("Overall")?"#C8A050":"#EF4444" }} />
                           <span style={{ color:"#F0EEE8", lineHeight:1.6 }}>{a}</span>
@@ -1112,16 +1349,16 @@ export default function App() {
                 )}
 
                 <InsightCard title="Executive Summary">
-                  <p className="text-sm" style={{ color:"#F0EEE8", lineHeight:1.7 }}>{insights.executive}</p>
+                  <p className="text-sm" style={{ color:"#F0EEE8", lineHeight:1.7 }}>{activeInsights.executive}</p>
                 </InsightCard>
 
                 <InsightCard title="Main Diagnosis">
-                  <p className="text-sm" style={{ color:"#F0EEE8", lineHeight:1.7 }}>{insights.diagnosis}</p>
+                  <p className="text-sm" style={{ color:"#F0EEE8", lineHeight:1.7 }}>{activeInsights.diagnosis}</p>
                 </InsightCard>
 
                 <InsightCard title="Likely Causes">
                   <ul className="space-y-2">
-                    {insights.causes.map((c,i) => (
+                    {activeInsights.causes.map((c,i) => (
                       <li key={i} className="flex items-start gap-2 text-sm">
                         <span style={{ color:"#C8A050", flexShrink:0, marginTop:"0.15em" }}>▸</span>
                         <span style={{ color:"#F0EEE8", lineHeight:1.6 }}>{c}</span>
@@ -1132,7 +1369,7 @@ export default function App() {
 
                 <InsightCard title="Recommended Actions">
                   <ol className="space-y-2">
-                    {insights.actions.map((a,i) => (
+                    {activeInsights.actions.map((a,i) => (
                       <li key={i} className="flex items-start gap-2.5 text-sm">
                         <span className="font-terminal font-bold flex-shrink-0 mt-0.5" style={{ color:"#C8A050", minWidth:"1.2em" }}>{i+1}.</span>
                         <span style={{ color:"#F0EEE8", lineHeight:1.6 }}>{a}</span>
@@ -1141,10 +1378,10 @@ export default function App() {
                   </ol>
                 </InsightCard>
 
-                {insights.abTests.length > 0 && (
+                {activeInsights.abTests.length > 0 && (
                   <InsightCard title="Suggested A/B Tests">
                     <ul className="space-y-2">
-                      {insights.abTests.map((t,i) => (
+                      {activeInsights.abTests.map((t,i) => (
                         <li key={i} className="flex items-start gap-2 text-sm">
                           <span style={{ color:"#4A9EFF", flexShrink:0 }}>→</span>
                           <span style={{ color:"#F0EEE8", lineHeight:1.6 }}>{t}</span>
@@ -1156,7 +1393,7 @@ export default function App() {
 
                 <InsightCard title="Risks to Watch">
                   <ul className="space-y-2">
-                    {insights.risks.map((r,i) => (
+                    {activeInsights.risks.map((r,i) => (
                       <li key={i} className="flex items-start gap-2 text-sm">
                         <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style={{ color:"#F59E0B" }} />
                         <span style={{ color:"#F0EEE8", lineHeight:1.6 }}>{r}</span>
@@ -1199,16 +1436,9 @@ export default function App() {
                 </div>
               )},
               { label:"AI Mode", content:(
-                <div className="flex gap-2">
-                  <span className="px-4 py-1.5 rounded text-xs font-medium border uppercase tracking-wider" style={{ background:"rgba(200,160,80,0.08)",borderColor:"#C8A050",color:"#C8A050" }}>Simulated (Active)</span>
-                  <span className="px-4 py-1.5 rounded text-xs font-medium border uppercase tracking-wider opacity-40" style={{ borderColor:"var(--border)",color:"var(--muted-foreground)" }}>Real API (Coming Soon)</span>
-                </div>
-              )},
-              { label:"AI Provider", content:(
-                <div className="flex gap-2">
-                  {["OpenAI","Claude","Gemini"].map(p => (
-                    <span key={p} className="px-4 py-1.5 rounded text-xs border opacity-40 uppercase tracking-wider" style={{ borderColor:"var(--border)",color:"var(--muted-foreground)" }}>{p}</span>
-                  ))}
+                <div className="flex items-center gap-3">
+                  <span className="px-4 py-1.5 rounded text-xs font-medium border uppercase tracking-wider" style={{ background:"rgba(74,222,128,0.08)",borderColor:"#4ADE80",color:"#4ADE80" }}>● Live AI — Connected</span>
+                  <span className="text-xs" style={{ color:"#6B6980" }}>via AnyAPI proxy · OpenAI-compatible · backend secured</span>
                 </div>
               )},
             ].map(({ label, content }) => (
