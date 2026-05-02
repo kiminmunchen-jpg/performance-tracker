@@ -317,9 +317,11 @@ function detectPatterns(kpis: KPIs): Pattern[] {
 // Future: replace this block with a real API call to OpenAI/Claude/Gemini
 // using the same calculatedKpis, segmentRows, and detectedPatterns objects
 
+interface ABTest { test: string; where: string; hypothesis: string; }
+
 interface InsightSections {
   alerts: string[]; executive: string; diagnosis: string;
-  causes: string[]; actions: string[]; abTests: string[]; risks: string[];
+  causes: string[]; actions: string[]; abTests: ABTest[]; risks: string[];
   hasAlerts: boolean;
 }
 
@@ -343,7 +345,7 @@ function generateInsight(kpis: KPIs, segments: SegmentRow[], summaryType: "manag
 
   const alerts: string[] = [];
   if (critSegs.length > 0 && (overallStatus === "Strong" || overallStatus === "Good")) {
-    alerts.push(`Overall portfolio scores ${overallStatus} at ${overallScore}, but ${critSegs.length} segment${critSegs.length > 1 ? "s are" : " is"} Critical and require immediate attention before drawing conclusions about overall health.`);
+    alerts.push(`Overall portfolio scores ${overallStatus} at ${overallScore}, but ${critSegs.length} campaign${critSegs.length > 1 ? "s are" : " is"} Critical and require immediate attention before drawing conclusions about overall health.`);
   }
   for (const s of critSegs) {
     const label = `${s.market} / ${s.campaign}`;
@@ -356,18 +358,38 @@ function generateInsight(kpis: KPIs, segments: SegmentRow[], summaryType: "manag
     alerts.push(`${label} — CVR ${fp(s.cvr)}, ROAS ${fx(s.roas)}, profit ${f(s.profit, 0)}. Monitoring required.`);
   }
 
-  const abMap: Record<string, string[]> = {
-    Checkout:       ["Reassurance text near CTA ('Secure booking, cancel anytime')", "Shorter form — remove all optional fields", "Trust signals: reviews, security badges, payment guarantees", "Payment method variety and clarity"],
-    Options:        ["Benefit-led copy replacing feature-led copy", "Social proof: show how many users chose each option", "'Recommended' badge on best-value tier", "Clearly highlight inclusions vs. exclusions"],
-    Upgrade:        ["Clearer side-by-side value comparison table", "Reduce visible upgrade tiers — fewer choices close faster", "Lead with price difference, not absolute price", "Deadline urgency signal for limited-time upgrade offers"],
-    "Search Results":["Clearer offer cards with key benefits front-loaded", "Trust signals (rating count, reviews) on each listing card", "Test sorting logic: popularity vs. price vs. relevance", "Reduce competing CTAs — one clear action per card"],
+  const abMap: Record<string, ABTest[]> = {
+    Checkout: [
+      { test: "Reassurance copy near primary CTA", where: "Checkout page — CTA area", hypothesis: "Adding 'Secure booking, cancel anytime' near the CTA will reduce abandonment caused by last-minute trust anxiety." },
+      { test: "Shorter form — remove all optional fields", where: "Checkout form", hypothesis: "Fewer fields reduce friction; expect form completion rate to increase 10–20% among drop-off users." },
+      { test: "Trust signals above the fold", where: "Checkout page — header area", hypothesis: "Showing reviews, security badge, and payment guarantee prominently will increase perceived safety and conversion rate." },
+      { test: "Alternative payment method (Apple Pay / PayPal)", where: "Checkout — payment step", hypothesis: "Adding a one-tap payment option will convert users who abandon at the payment step due to card friction." },
+    ],
+    Options: [
+      { test: "Benefit-led vs feature-led card headlines", where: "Options page — offer cards", hypothesis: "Rewriting headlines to outcomes ('Save 2 hours') instead of features will increase selection rate." },
+      { test: "Social proof count on each option", where: "Options page — card body", hypothesis: "Showing 'Chosen by 3,400 travellers' per card will reduce indecision and increase option selection rate." },
+      { test: "'Recommended' badge on best-value tier", where: "Options page — middle tier", hypothesis: "A visual anchor on the recommended option will increase its share of selections by reducing decision paralysis." },
+      { test: "Inclusions vs exclusions clarity", where: "Options page — offer detail row", hypothesis: "Making differences immediately scannable will reduce comparison time and increase conversion from this step." },
+    ],
+    Upgrade: [
+      { test: "Side-by-side value comparison table", where: "Upgrade page", hypothesis: "A clear comparison table reduces cognitive load and increases upgrade rate among undecided users." },
+      { test: "Reduce upgrade tiers to 2 options", where: "Upgrade page — tier layout", hypothesis: "Fewer choices reduce decision paralysis; expect higher total upgrade rate with 2 options vs 4." },
+      { test: "Price-difference framing vs absolute price", where: "Upgrade CTA", hypothesis: "'Only €12 more' converts better than showing the full upgrade price — test both framings." },
+      { test: "Countdown for limited-time upgrade offer", where: "Upgrade offer block", hypothesis: "A visible countdown will increase same-session upgrade conversion by creating urgency." },
+    ],
+    "Search Results": [
+      { test: "Front-load key benefit on listing card", where: "Search Results — listing cards", hypothesis: "Leading with headline benefit rather than price will increase click-through to detail pages." },
+      { test: "Trust signals per listing card", where: "Search Results — card body", hypothesis: "Rating count and review snippet visible on each card will increase selection rate on top listings." },
+      { test: "Default sort order: popularity vs price vs relevance", where: "Search Results — sort control", hypothesis: "Testing default sort will identify which ranking drives the highest CVR from this step." },
+      { test: "Single CTA per card vs multiple actions", where: "Search Results — card actions", hypothesis: "One clear action per card will reduce confusion and increase primary CTA click rate." },
+    ],
   };
   const weakFunnelSteps = [...new Set([...critSegs, ...warnSegs].map(s => {
     const rows_for_seg = DEMO_DATA.filter(r => r.market === s.market && r.campaign === s.campaign);
     return [...new Set(rows_for_seg.map(r => r.funnelStep))];
   }).flat())];
   const allFunnelSteps = weakFunnelSteps.length > 0 ? weakFunnelSteps : funnelSteps;
-  const abTests = allFunnelSteps.flatMap(step => abMap[step] ?? []).slice(0, 5);
+  const abTests: ABTest[] = allFunnelSteps.flatMap(step => abMap[step] ?? []).slice(0, 4);
 
   if (summaryType === "manager") {
     const lossText = portfolioLoss < 0 ? `${critSegs.length + warnSegs.length > 0 ? `${critSegs.length + warnSegs.length} campaign${critSegs.length + warnSegs.length > 1 ? "s are" : " is"} actively losing money. ` : ""}${portfolioLoss < 0 ? `Combined losses total ${f(portfolioLoss, 0)}, which needs to be resolved before increasing overall budget.` : ""}` : "";
@@ -554,9 +576,10 @@ function buildInsightPrompt(
     `Under each header write the content. Use bullet points starting with - for lists. Keep each section focused and practical.`,
     ``,
     `CRITICAL RULES:`,
-    `1. LIKELY CAUSES: Never compare revenue per conversion to CPA as if they are equivalent — they are not. Instead diagnose each of these in order: (a) is ROAS below 1.0x break-even? If yes, state it. (b) Is CVR the root cause (too few conversions from available clicks), or are high CPCs the primary driver of a high CPA? State which. (c) Does CPA exceed revenue per conversion at the segment level, indicating structural margin failure? Use only numbers from the specific segment being diagnosed in each bullet. Never place a portfolio-level average in the same sentence as a segment-level metric.`,
+    `1. LIKELY CAUSES: Diagnose WHY each failing campaign is failing using correct marketing logic. For campaigns where ROAS is below 1.0x: the revenue generated does not cover the cost spent — state it as "for every ${sym}1 spent, only ${sym}X is returned." For campaigns where CPA is high: ALWAYS calculate revenue per conversion = total campaign revenue / total campaign conversions. If CPA exceeds that figure, each conversion costs more than it returns — say so explicitly. If CPA is lower than revenue per conversion, the issue is margin or profit share, not revenue itself. NEVER say "revenue per conversion is below CPA" unless it is numerically true for that campaign. Express root cause as one of: (a) CPCs too high relative to conversion value, (b) CVR too low to justify current bids, (c) revenue per conversion does not support current CPA at this margin level, (d) traffic intent mismatch. Use only the actual numbers from the specific campaign. Never mix portfolio averages into campaign-level diagnoses.`,
     `2. EXECUTIVE SUMMARY: Write 2-3 sentences as a narrative — not a list of stats or a stat card. Name the single worst-performing campaign, state its most broken KPI, quantify the financial consequence (total loss or wasted spend in the currency shown), and state the consequence of inaction.`,
     `3. RECOMMENDED ACTIONS: Name each campaign exactly once. Data has already been aggregated by market + campaign — do not split by device.`,
+    `4. SUGGESTED AB TESTS: Generate 4-6 specific A/B test suggestions directly connected to detected problems in the data. Rules: each test must reference a specific campaign, market, or funnel step — no generic tests. For low CVR: test landing page relevance, trust signals, mobile UX, checkout flow. For high CPA with acceptable CVR: test bid strategy, audience refinement, or dayparting. For ROAS below 1.0x: test increasing revenue per conversion (upsell, add-ons, higher-value destinations) or reducing CPC (quality score, match type). Tailor tests to the funnel step in the data (Checkout: payment friction / trust; Options: benefit framing / social proof; Upgrade: value comparison / fewer tiers; Search Results: offer card clarity / sort logic). Format EACH test on three separate lines exactly as:\nTEST: [what you are testing]\nWHERE: [campaign name, market, or funnel step]\nHYPOTHESIS: [if we do X, the metric will improve because Y]`,
   ].join("\n");
 
   return { systemPrompt: SYSTEM_PROMPT, userPrompt };
@@ -651,13 +674,36 @@ function parseAIResponse(text: string): InsightSections {
   const nothingParsed = !executive && !diagnosis && causes.length === 0 && actions.length === 0 && risks.length === 0 && allAlerts.length === 0;
   const fallbackExecutive = nothingParsed ? text.trim().slice(0, 2000) : executive;
 
+  // Parse structured TEST / WHERE / HYPOTHESIS blocks from the AI output
+  const rawAbLines = sections["SUGGESTED AB TESTS"] ?? [];
+  const parsedAbTests: ABTest[] = [];
+  let curAb: Partial<ABTest> = {};
+  for (const line of rawAbLines) {
+    const s = line.trim().replace(/^\*{1,3}/, "").replace(/\*{1,3}$/, "").trim();
+    if (/^TEST:\s*/i.test(s)) {
+      if (curAb.test) parsedAbTests.push({ test: curAb.test, where: curAb.where ?? "", hypothesis: curAb.hypothesis ?? "" });
+      curAb = { test: s.replace(/^TEST:\s*/i, "").trim() };
+    } else if (/^WHERE:\s*/i.test(s)) {
+      curAb.where = s.replace(/^WHERE:\s*/i, "").trim();
+    } else if (/^HYPOTHESIS:\s*/i.test(s)) {
+      curAb.hypothesis = s.replace(/^HYPOTHESIS:\s*/i, "").trim();
+    } else if (curAb.hypothesis !== undefined && s) {
+      curAb.hypothesis += " " + s; // continuation line
+    }
+  }
+  if (curAb.test) parsedAbTests.push({ test: curAb.test, where: curAb.where ?? "", hypothesis: curAb.hypothesis ?? "" });
+  // Fallback: if AI didn't use the structured format, wrap plain bullets
+  const abTests: ABTest[] = parsedAbTests.length > 0
+    ? parsedAbTests
+    : getBullets("SUGGESTED AB TESTS").map(t => ({ test: t, where: "", hypothesis: "" }));
+
   return {
     alerts:    allAlerts,
     executive: fallbackExecutive,
     diagnosis,
     causes,
     actions,
-    abTests:   getBullets("SUGGESTED AB TESTS"),
+    abTests,
     risks,
     hasAlerts: allAlerts.length > 0,
   };
@@ -1828,14 +1874,16 @@ export default function App() {
 
                 {activeInsights.abTests.length > 0 && (
                   <InsightCard title="Suggested A/B Tests">
-                    <ul className="space-y-2">
+                    <div className="space-y-3">
                       {activeInsights.abTests.map((t,i) => (
-                        <li key={i} className="flex items-start gap-2 text-sm">
-                          <span style={{ color:"#4A9EFF", flexShrink:0 }}>→</span>
-                          <span style={{ color:"#F0EEE8", lineHeight:1.6 }}>{t}</span>
-                        </li>
+                        <div key={i} className="rounded-lg p-3" style={{ background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.07)" }}>
+                          <div className="text-sm font-semibold mb-1" style={{ color:"#C8A050" }}>TEST: {t.test}</div>
+                          {t.where && <div className="text-xs mb-1.5" style={{ color:"#8A8880" }}>WHERE: {t.where}</div>}
+                          {t.hypothesis && <div className="text-sm" style={{ color:"#F0EEE8", lineHeight:1.6 }}>{t.hypothesis}</div>}
+                          {!t.where && !t.hypothesis && <div className="text-sm" style={{ color:"#F0EEE8", lineHeight:1.6 }}>{t.test}</div>}
+                        </div>
                       ))}
-                    </ul>
+                    </div>
                   </InsightCard>
                 )}
 
