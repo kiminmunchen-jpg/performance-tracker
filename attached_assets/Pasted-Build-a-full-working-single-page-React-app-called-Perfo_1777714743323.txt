@@ -1,0 +1,170 @@
+Build a full working single-page React app called Performance Pulse using Vite, Tailwind CSS, Recharts, and PapaParse. The entire app must run in the browser with no backend and no API keys required.
+
+Package.json dependencies needed:
+- react, react-dom
+- vite
+- tailwindcss, postcss, autoprefixer
+- recharts
+- papaparse
+- xlsx
+- lucide-react
+
+Do not split into multiple files yet. Build the entire working app in a single App.jsx first so it runs immediately. I will refactor into components after.
+
+The app is an AI-assisted campaign diagnostics dashboard for performance marketers.
+
+Tagline: "AI-assisted campaign diagnostics for marketers who need action, not just reports."
+
+Core principle: "Code calculates the numbers. AI explains what they mean."
+
+---
+
+PART 1 — DATA
+
+Support three input methods:
+1. Demo data (load immediately on button click)
+2. CSV upload via PapaParse
+3. Manual row entry form
+
+Normalize all data into this internal structure:
+{ id, date, market, campaign, impressions, clicks, cost, conversions, revenue, profit, device, destination, supplier, funnelStep }
+
+Map flexible column names:
+- cost / spend / ad spend
+- conversions / bookings / sales
+- revenue / turnover
+- campaign / campaign name
+- market / country / source market
+- impressions / views
+- clicks / visits
+- device / platform
+- funnelStep / funnel step / step
+
+If profit is missing, calculate as revenue - cost.
+Avoid all divide-by-zero errors. Show N/A where data is insufficient.
+
+Demo data must include rows across markets SE, DK, NO, DE, UK with campaigns across Desktop and Mobile, funnel steps Search Results / Options / Checkout / Upgrade, and intentionally varied performance: one strong campaign, one high-clicks-low-CVR, one negative profit, one low-traffic-high-CVR, one scaling opportunity.
+
+---
+
+PART 2 — KPI CALCULATIONS
+
+Calculate for totals and per segment:
+- CTR = clicks / impressions
+- CPC = cost / clicks
+- CVR = conversions / clicks
+- CPA = cost / conversions
+- ROAS = revenue / cost
+- Profit Margin = profit / revenue
+- Profit per Conversion = profit / conversions
+
+---
+
+PART 3 — PULSE SCORE
+
+Score 0–100 per segment and overall:
+Start at 50.
++15 CVR > 4%, +8 CVR 2–4%
++15 ROAS > 4, +8 ROAS 2–4
++15 profit > 0, +10 profit margin > 20%
++5 CPC below average
+-15 CVR < 1%
+-15 ROAS < 1
+-20 profit < 0
+-10 CPA very high vs average
+-10 high clicks but low conversions
+Clamp 0–100.
+
+Status labels:
+80–100: Strong (green)
+60–79: Good (blue)
+40–59: Warning (amber)
+0–39: Critical (red)
+
+---
+
+PART 4 — PATTERN DETECTION
+
+Detect these patterns from calculated KPIs and generate dynamic text referencing the actual numbers:
+
+1. High clicks + low CVR → "Traffic is coming in but not converting efficiently."
+2. Low clicks + high CVR → "Limited traffic but high value — potential scaling opportunity."
+3. Conversions exist but profit negative → "Campaign converts but economics are weak."
+4. High ROAS + low traffic → "Strong efficiency signal, consider scaling carefully."
+5. High spend + falling efficiency → "Spend increasing faster than performance."
+6. Strong profit + strong ROAS + stable CPA → "Strong performer, candidate for controlled scaling."
+
+---
+
+PART 5 — INSIGHT PANEL
+
+Generate an AI Insight Panel from calculated data and detected patterns. The text must reference actual KPI values, not generic advice.
+
+Include:
+- Executive Summary
+- Main Diagnosis
+- Likely Causes
+- Recommended Actions
+- Suggested A/B Tests (based on funnelStep)
+- Risks to Watch
+
+A/B test logic by funnelStep:
+- Checkout: reassurance text, shorter form, trust signals, payment clarity
+- Options/Insurance: benefit-led copy, social proof, recommended badge
+- Upgrade: clearer comparison, value difference, fewer options
+- Search Results: clearer offer cards, trust signals, sorting logic
+
+Manager / Specialist toggle:
+Manager: shorter, business-focused, decision-ready — is it safe to scale, should we pause, what is the main risk
+Specialist: detailed, KPI-focused, tactical — which KPI is the issue, where is the leak, what to test
+
+Add label: "AI-assisted, data-grounded recommendations"
+Add note: "The app calculates the KPIs first, then uses insight logic to explain what the numbers mean."
+
+Add "Copy AI Summary" button that copies summary to clipboard with a "Copied" confirmation.
+
+---
+
+PART 6 — DASHBOARD UI
+
+Style: modern SaaS dashboard, dark or soft neutral background, clean rounded cards, subtle shadows, professional. Use Tailwind utility classes only.
+
+Status colors: Strong = green, Good = blue/teal, Warning = amber, Critical = red.
+
+Sections:
+1. Landing/hero with tagline and three entry buttons
+2. Top nav: Dashboard / Data / Insights / Settings
+3. KPI cards: Spend, Revenue, Profit, Conversions, CVR, CPA, ROAS, Pulse Score — each with health label
+4. Charts using Recharts: Spend vs Revenue over time, Conversions over time, CVR by market, Profit by campaign
+5. Segment table with columns: Market, Campaign, Device, Spend, Clicks, CVR, CPA, ROAS, Profit, Pulse Score, Status badge
+6. AI Insight Panel (right side or below)
+7. Filters: Market, Campaign, Device, Status
+
+---
+
+PART 7 — SETTINGS PAGE
+
+Include:
+- Default currency: EUR / USD / GBP
+- Summary type default: Manager / Specialist
+- Theme toggle: Light / Dark / System
+- AI Mode: Simulated (active) / Real API (coming soon)
+- AI Provider placeholder: OpenAI / Claude / Gemini
+- Data connections: CSV Active, Excel Active, Manual Active, Google Ads / Meta / GA4 / CRM Coming Soon
+
+Add comment in insight engine code: // Future: replace this block with a real API call to OpenAI/Claude/Gemini using the same calculatedKpis and detectedPatterns objects
+
+---
+
+PART 8 — PORTFOLIO SECTION
+
+Add a small section at the bottom:
+
+"Performance Pulse was built to reflect how performance marketing decisions should work: data first, diagnosis second, action third."
+
+What this demonstrates:
+Performance marketing logic · KPI analysis · CRO thinking · Dashboard design · AI-assisted insight generation · API-ready architecture · Front-end development · Data normalisation
+
+---
+
+Build this now as a single working App.jsx. Make the demo data load immediately so the dashboard is populated on first click. Ensure all KPI calculations, pattern detection, pulse scoring, and insight generation work before styling. Then apply the full UI.
