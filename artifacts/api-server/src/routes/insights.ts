@@ -21,7 +21,7 @@ router.post("/insights", async (req: Request, res: Response) => {
   }
 
   // Attempt the upstream call with one automatic retry on 429 (free-tier rate limit)
-  const callUpstream = async (attempt: number): Promise<Response> => {
+  const callUpstream = async (attempt: number): Promise<globalThis.Response> => {
     const upstream = await fetch(ANYAPI_BASE, {
       method: "POST",
       headers: {

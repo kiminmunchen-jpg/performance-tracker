@@ -7,7 +7,7 @@ import {
 import {
   Upload, Play, Plus, BarChart2, Brain, AlertTriangle, XCircle,
   Copy, Check, Filter, X, Zap, ArrowUpRight, ArrowDownRight, Minus,
-  RefreshCw, Database, Link, Mail, ChevronDown, ChevronUp, ArrowRight,
+  RefreshCw, Database, Link, Mail, ChevronDown, ChevronUp, ArrowRight, Download,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -83,6 +83,23 @@ function buildMeta(rows: Row[], fileName: string, sourceName: string): DataSourc
 
 // ─── Connector Definitions ────────────────────────────────────────────────────
 
+interface CredentialField {
+  key: string;
+  label: string;
+  placeholder: string;
+  type: "text" | "password" | "url";
+  required: boolean;
+  hint?: string;
+}
+
+interface ConnectedSource {
+  connectorId: string;
+  credentials: Record<string, string>;
+  connectedAt: Date;
+  status: "connected" | "syncing" | "error";
+  errorMsg?: string;
+}
+
 interface Connector {
   id: string;
   name: string;
@@ -90,22 +107,105 @@ interface Connector {
   color: string;
   desc: string;
   active: boolean;
-  pulls?: string[];
+  pulls?: string;
   requires?: string;
+  fields?: CredentialField[];
 }
 
 const CONNECTORS: Connector[] = [
-  { id:"csv",   name:"CSV Upload",            abbr:"CSV",  color:"#4ADE80", desc:"Upload any CSV export from your ad platform",             active:true  },
-  { id:"excel", name:"Excel / XLSX",          abbr:"XLS",  color:"#4ADE80", desc:"Upload Excel reports directly",                           active:true  },
-  { id:"manual",name:"Manual Entry",          abbr:"MAN",  color:"#4ADE80", desc:"Enter campaign data row by row",                          active:true  },
-  { id:"google-ads",  name:"Google Ads",       abbr:"G",    color:"#C8A050", desc:"Pull campaign, ad group and keyword data automatically",  active:false, pulls:"Impressions, clicks, cost, conversions, revenue, quality score", requires:"OAuth login · Google account" },
-  { id:"meta",        name:"Meta Ads",         abbr:"M",    color:"#4A9EFF", desc:"Connect Facebook and Instagram campaign data",            active:false, pulls:"Impressions, clicks, spend, conversions, ROAS, frequency",       requires:"OAuth login · Business Manager access" },
-  { id:"ga4",         name:"Google Analytics 4",abbr:"GA4", color:"#F59E0B", desc:"Import funnel and conversion data from GA4",              active:false, pulls:"Sessions, conversions, CVR, funnel steps, device split",         requires:"OAuth login · GA4 property ID" },
-  { id:"msft",        name:"Microsoft Advertising",abbr:"MS",color:"#6B6980",desc:"Bing Ads campaign performance data",                     active:false, pulls:"Impressions, clicks, cost, conversions, search impression share", requires:"OAuth login · Microsoft Advertising account" },
-  { id:"kayak",       name:"Kayak / Metasearch",abbr:"KY",  color:"#C8A050", desc:"Connect metasearch channel performance directly",         active:false, pulls:"Clicks, CPCs, bookings, revenue, market share by route",        requires:"API key · Partner account ID" },
-  { id:"skyscanner",  name:"Skyscanner API",   abbr:"SS",   color:"#4A9EFF", desc:"Skyscanner partner performance data",                     active:false, pulls:"Impressions, clicks, bookings, revenue, route-level CVR",        requires:"API key · Skyscanner partner credentials" },
-  { id:"hubspot",     name:"HubSpot CRM",      abbr:"HS",   color:"#F59E0B", desc:"Pull lead and pipeline data to enrich campaign analysis", active:false, pulls:"Leads, MQLs, SQLs, pipeline value, close rate by campaign",     requires:"OAuth login · HubSpot account" },
-  { id:"custom",      name:"Custom API",       abbr:"API",  color:"#6B6980", desc:"Map any JSON API response to the Performance Pulse data structure", active:false, pulls:"Any fields mapped to: impressions, clicks, cost, conversions, revenue", requires:"API endpoint URL · auth token · field mapping config" },
+  { id:"csv",   name:"CSV Upload",  abbr:"CSV", color:"#4ADE80", desc:"Upload any CSV export from your ad platform",  active:true },
+  { id:"excel", name:"Excel / XLSX",abbr:"XLS", color:"#4ADE80", desc:"Upload Excel reports directly",                active:true },
+  { id:"manual",name:"Manual Entry",abbr:"MAN", color:"#4ADE80", desc:"Enter campaign data row by row",               active:true },
+  {
+    id:"google-ads", name:"Google Ads", abbr:"G", color:"#C8A050",
+    desc:"Pull campaign, ad group and keyword data automatically",
+    active:false,
+    pulls:"Impressions, clicks, cost, conversions, revenue, quality score",
+    requires:"OAuth login · Google account",
+    fields:[
+      { key:"developerToken", label:"Developer Token",    placeholder:"XXXXXXXXXX",       type:"password", required:true,  hint:"Tools & Settings → API Center in your Google Ads account" },
+      { key:"accessToken",    label:"OAuth Access Token", placeholder:"ya29.XXXXXXXXXX",  type:"password", required:true,  hint:"Generate at developers.google.com/oauthplayground" },
+      { key:"customerId",     label:"Customer ID",        placeholder:"123-456-7890",      type:"text",     required:true,  hint:"10-digit ID shown at top of Google Ads UI" },
+    ],
+  },
+  {
+    id:"meta", name:"Meta Ads", abbr:"M", color:"#4A9EFF",
+    desc:"Connect Facebook and Instagram campaign data",
+    active:false,
+    pulls:"Impressions, clicks, spend, conversions, ROAS, frequency",
+    requires:"OAuth login · Business Manager access",
+    fields:[
+      { key:"accessToken",  label:"System User Access Token", placeholder:"EAAA…",         type:"password", required:true,  hint:"Meta Business Manager → System Users → Generate Token" },
+      { key:"adAccountId",  label:"Ad Account ID",            placeholder:"act_123456789",  type:"text",     required:true,  hint:"Format: act_XXXXXXXXX (found in Business Manager)" },
+    ],
+  },
+  {
+    id:"ga4", name:"Google Analytics 4", abbr:"GA4", color:"#F59E0B",
+    desc:"Import funnel and conversion data from GA4",
+    active:false,
+    pulls:"Sessions, conversions, CVR, funnel steps, device split",
+    requires:"OAuth login · GA4 property ID",
+    fields:[
+      { key:"accessToken",  label:"OAuth Access Token", placeholder:"ya29.XXXXXXXXXX", type:"password", required:true,  hint:"Generate at developers.google.com/oauthplayground → GA4 scope" },
+      { key:"propertyId",   label:"GA4 Property ID",    placeholder:"123456789",       type:"text",     required:true,  hint:"Admin → Property Settings → Property ID" },
+    ],
+  },
+  {
+    id:"msft", name:"Microsoft Advertising", abbr:"MS", color:"#6B6980",
+    desc:"Bing Ads campaign performance data",
+    active:false,
+    pulls:"Impressions, clicks, cost, conversions, search impression share",
+    requires:"OAuth login · Microsoft Advertising account",
+    fields:[
+      { key:"accessToken",  label:"OAuth Access Token", placeholder:"EwAAA…",    type:"password", required:true,  hint:"OAuth flow at ads.microsoft.com/api → get access_token" },
+      { key:"customerId",   label:"Customer ID",        placeholder:"12345678",   type:"text",     required:true,  hint:"Found in the top-right of Microsoft Advertising UI" },
+      { key:"accountId",    label:"Account ID",         placeholder:"87654321",   type:"text",     required:false, hint:"Optional — leave blank to use all accounts under Customer ID" },
+    ],
+  },
+  {
+    id:"kayak", name:"Kayak / Metasearch", abbr:"KY", color:"#C8A050",
+    desc:"Connect metasearch channel performance directly",
+    active:false,
+    pulls:"Clicks, CPCs, bookings, revenue, market share by route",
+    requires:"API key · Partner account ID",
+    fields:[
+      { key:"apiKey",     label:"Partner API Key",    placeholder:"XXXXXXXXXXXXXXXX", type:"password", required:true,  hint:"Provided by your Kayak partner account manager" },
+      { key:"partnerId",  label:"Partner Account ID", placeholder:"partner-xxxx",     type:"text",     required:true,  hint:"Your Kayak partner identifier" },
+    ],
+  },
+  {
+    id:"skyscanner", name:"Skyscanner API", abbr:"SS", color:"#4A9EFF",
+    desc:"Skyscanner partner performance data",
+    active:false,
+    pulls:"Impressions, clicks, bookings, revenue, route-level CVR",
+    requires:"API key · Skyscanner partner credentials",
+    fields:[
+      { key:"apiKey",     label:"API Key",    placeholder:"sk_XXXXXXXXXXXXXXXX", type:"password", required:true,  hint:"Provided by Skyscanner partner team" },
+      { key:"partnerId",  label:"Partner ID", placeholder:"partner-xxxx",        type:"text",     required:true,  hint:"Your Skyscanner partner identifier" },
+    ],
+  },
+  {
+    id:"hubspot", name:"HubSpot CRM", abbr:"HS", color:"#F59E0B",
+    desc:"Pull lead and pipeline data to enrich campaign analysis",
+    active:false,
+    pulls:"Leads, MQLs, SQLs, pipeline value, close rate by campaign",
+    requires:"Private App token · HubSpot account",
+    fields:[
+      { key:"accessToken", label:"Private App Token", placeholder:"pat-na1-XXXXXXXX…", type:"password", required:true, hint:"Settings → Integrations → Private Apps → Create → copy token" },
+    ],
+  },
+  {
+    id:"custom", name:"Custom API", abbr:"API", color:"#6B6980",
+    desc:"Map any JSON API response to the Performance Pulse data structure",
+    active:false,
+    pulls:"Any fields mapped to: impressions, clicks, cost, conversions, revenue",
+    requires:"API endpoint URL · auth token · field mapping config",
+    fields:[
+      { key:"endpoint",    label:"Endpoint URL",   placeholder:"https://api.example.com/campaigns", type:"url",      required:true,  hint:"Must return a JSON array or { data: [...] } object" },
+      { key:"authToken",   label:"Auth Token",     placeholder:"Bearer token or API key",           type:"password", required:false, hint:"Leave blank if the endpoint is public" },
+      { key:"authHeader",  label:"Auth Header",    placeholder:"Authorization",                     type:"text",     required:false, hint:"Header name to send the token in (default: Authorization)" },
+    ],
+  },
 ];
 
 // ─── Column Mapping ───────────────────────────────────────────────────────────
@@ -525,46 +625,134 @@ const TOOLTIP_STYLE = { background: "#16161F", border: "1px solid #1E1E2E", bord
 
 // ─── Notify Me Modal ──────────────────────────────────────────────────────────
 
-function NotifyModal({ connector, onClose }: { connector: Connector; onClose: () => void }) {
-  const [email, setEmail] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+function ConnectModal({
+  connector,
+  onClose,
+  onConnected,
+  onSync,
+}: {
+  connector: Connector;
+  onClose: () => void;
+  onConnected: (source: ConnectedSource) => void;
+  onSync: (connectorId: string, credentials: Record<string, string>) => void;
+}) {
+  const [creds, setCreds] = useState<Record<string, string>>({});
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const fields = connector.fields ?? [];
+  const requiredFilled = fields.filter(f => f.required).every(f => creds[f.key]?.trim());
+
+  const handleTest = async () => {
+    setTesting(true);
+    setResult(null);
+    try {
+      const res = await fetch("/api/connector/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ connectorId: connector.id, credentials: creds }),
+      });
+      const json = await res.json() as { success?: boolean; message?: string };
+      if (json.success) {
+        setResult({ ok: true, message: json.message ?? "Connected!" });
+        onConnected({ connectorId: connector.id, credentials: creds, connectedAt: new Date(), status: "connected" });
+      } else {
+        setResult({ ok: false, message: json.message ?? "Connection failed — check your credentials" });
+      }
+    } catch {
+      setResult({ ok: false, message: "Network error — check your connection and try again" });
+    } finally {
+      setTesting(false);
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center px-4" style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)" }} onClick={onClose}>
-      <div className="rounded-xl border p-6 w-full max-w-md space-y-4" style={{ background: "#16161F", borderColor: "#C8A050" }} onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-4" style={{ background: "rgba(0,0,0,0.75)", backdropFilter: "blur(4px)" }} onClick={onClose}>
+      <div className="rounded-xl border p-6 w-full max-w-md space-y-5" style={{ background: "#16161F", borderColor: "#C8A050" }} onClick={e => e.stopPropagation()}>
+
+        {/* Header */}
         <div className="flex items-start justify-between">
-          <div>
-            <div className="text-xs uppercase tracking-widest mb-1" style={{ color: "#C8A050" }}>Coming Soon</div>
-            <h3 className="font-semibold" style={{ color: "var(--foreground)" }}>{connector.name}</h3>
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded flex items-center justify-center text-xs font-bold font-terminal flex-shrink-0"
+              style={{ background: connector.color + "18", color: connector.color, border: `0.5px solid ${connector.color}50` }}>
+              {connector.abbr}
+            </div>
+            <div>
+              <div className="text-xs uppercase tracking-widest mb-0.5" style={{ color: "#C8A050" }}>Connect</div>
+              <h3 className="font-semibold text-sm" style={{ color: "var(--foreground)" }}>{connector.name}</h3>
+            </div>
           </div>
           <button onClick={onClose} style={{ color: "var(--muted-foreground)" }}><X className="w-4 h-4" /></button>
         </div>
-        {submitted ? (
-          <div className="flex items-center gap-3 py-4">
-            <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: "rgba(74,222,128,0.12)", border: "1px solid #4ADE80" }}>
-              <Check className="w-4 h-4" style={{ color: "#4ADE80" }} />
-            </div>
-            <div>
-              <div className="text-sm font-medium" style={{ color: "#4ADE80" }}>You're on the list.</div>
-              <div className="text-xs mt-0.5" style={{ color: "var(--muted-foreground)" }}>We'll notify you when {connector.name} is ready to connect.</div>
-            </div>
+
+        {/* Pulls info */}
+        {connector.pulls && (
+          <div className="text-xs px-3 py-2 rounded" style={{ background: "rgba(255,255,255,0.03)", border: "0.5px solid var(--border)", color: "var(--muted-foreground)", lineHeight: 1.6 }}>
+            <span style={{ color: "var(--foreground)" }}>Pulls: </span>{connector.pulls}
           </div>
-        ) : (
-          <>
-            <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>
-              We'll let you know when <span style={{ color: "var(--foreground)" }}>{connector.name}</span> is ready to connect.
-            </p>
-            <div className="flex gap-2">
-              <input type="email" placeholder="you@company.com" value={email} onChange={e => setEmail(e.target.value)}
-                className="flex-1 text-sm rounded px-3 py-2 focus:outline-none"
-                style={{ background: "var(--background)", border: "0.5px solid var(--border)", color: "var(--foreground)" }} />
-              <button onClick={() => { if (email) setSubmitted(true); }}
-                className="px-4 py-2 rounded text-sm font-medium"
-                style={{ background: "rgba(200,160,80,0.15)", border: "0.5px solid #C8A050", color: "#C8A050" }}>
-                Notify Me
-              </button>
-            </div>
-          </>
         )}
+
+        {/* Credential fields */}
+        <div className="space-y-3">
+          {fields.map(field => (
+            <div key={field.key} className="space-y-1">
+              <label className="text-xs font-medium flex items-center gap-1" style={{ color: "var(--muted-foreground)" }}>
+                {field.label}
+                {field.required && <span style={{ color: "#EF4444" }}>*</span>}
+              </label>
+              <input
+                type={field.type}
+                placeholder={field.placeholder}
+                value={creds[field.key] ?? ""}
+                onChange={e => setCreds(prev => ({ ...prev, [field.key]: e.target.value }))}
+                className="w-full text-sm rounded px-3 py-2 focus:outline-none"
+                style={{ background: "var(--background)", border: "0.5px solid var(--border)", color: "var(--foreground)" }}
+              />
+              {field.hint && <div className="text-xs" style={{ color: "#6B6980" }}>{field.hint}</div>}
+            </div>
+          ))}
+        </div>
+
+        {/* Result banner */}
+        {result && (
+          <div className="flex items-start gap-2.5 px-3 py-2.5 rounded" style={{ background: result.ok ? "rgba(74,222,128,0.07)" : "rgba(239,68,68,0.07)", border: `0.5px solid ${result.ok ? "#4ADE8060" : "#EF444460"}` }}>
+            {result.ok
+              ? <Check className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" style={{ color: "#4ADE80" }} />
+              : <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" style={{ color: "#EF4444" }} />}
+            <span className="text-xs" style={{ color: result.ok ? "#4ADE80" : "#EF4444", lineHeight: 1.6 }}>{result.message}</span>
+          </div>
+        )}
+
+        {/* Actions */}
+        <div className="flex gap-2 pt-1">
+          {result?.ok ? (
+            <button
+              onClick={() => { onSync(connector.id, creds); onClose(); }}
+              className="flex-1 py-2 rounded text-sm font-medium flex items-center justify-center gap-2"
+              style={{ background: "rgba(74,222,128,0.12)", border: "0.5px solid #4ADE80", color: "#4ADE80" }}>
+              <Download className="w-3.5 h-3.5" /> Sync Data Now
+            </button>
+          ) : (
+            <button
+              onClick={handleTest}
+              disabled={!requiredFilled || testing}
+              className="flex-1 py-2 rounded text-sm font-medium flex items-center justify-center gap-2"
+              style={{
+                background:  requiredFilled && !testing ? "rgba(200,160,80,0.12)" : "rgba(255,255,255,0.03)",
+                border: `0.5px solid ${requiredFilled && !testing ? "#C8A050" : "var(--border)"}`,
+                color: requiredFilled && !testing ? "#C8A050" : "var(--muted-foreground)",
+                cursor: !requiredFilled || testing ? "not-allowed" : "pointer",
+              }}>
+              {testing && <span className="w-3 h-3 rounded-full border-2 border-current border-t-transparent animate-spin" />}
+              {testing ? "Testing…" : "Test & Connect"}
+            </button>
+          )}
+          <button onClick={onClose}
+            className="px-4 py-2 rounded text-sm font-medium"
+            style={{ background: "var(--secondary)", border: "0.5px solid var(--border)", color: "var(--muted-foreground)" }}>
+            Cancel
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -572,14 +760,26 @@ function NotifyModal({ connector, onClose }: { connector: Connector; onClose: ()
 
 // ─── Connector Card (expanded for Settings) ───────────────────────────────────
 
-function ConnectorSettingsCard({ conn, onNotify }: { conn: Connector; onNotify: (conn: Connector) => void }) {
+function ConnectorSettingsCard({
+  conn,
+  connectedSource,
+  onConnect,
+  onSync,
+}: {
+  conn: Connector;
+  connectedSource?: ConnectedSource;
+  onConnect: (conn: Connector) => void;
+  onSync: (connectorId: string, credentials: Record<string, string>) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
+  const isConnected = !!connectedSource;
+
   return (
-    <div className="rounded-lg border overflow-hidden" style={{ background: "var(--card)", borderColor: conn.active ? conn.color + "40" : "var(--border)" }}>
+    <div className="rounded-lg border overflow-hidden" style={{ background: "var(--card)", borderColor: isConnected ? conn.color + "50" : conn.active ? conn.color + "40" : "var(--border)" }}>
       <div className="px-4 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded flex items-center justify-center text-xs font-bold font-terminal flex-shrink-0"
-            style={{ background: conn.active ? conn.color + "18" : "rgba(255,255,255,0.04)", color: conn.color, border: `0.5px solid ${conn.color}40` }}>
+            style={{ background: (conn.active || isConnected) ? conn.color + "18" : "rgba(255,255,255,0.04)", color: conn.color, border: `0.5px solid ${conn.color}40` }}>
             {conn.abbr}
           </div>
           <div>
@@ -590,10 +790,23 @@ function ConnectorSettingsCard({ conn, onNotify }: { conn: Connector; onNotify: 
         <div className="flex items-center gap-2 flex-shrink-0">
           {conn.active ? (
             <span className="text-xs px-2 py-0.5 rounded border" style={{ borderColor: "#4ADE80", color: "#4ADE80" }}>● Active</span>
+          ) : isConnected ? (
+            <>
+              <span className="text-xs px-2 py-0.5 rounded border" style={{ borderColor: "#4ADE80", color: "#4ADE80" }}>● Connected</span>
+              <button
+                onClick={() => onSync(conn.id, connectedSource.credentials)}
+                className="text-xs px-2.5 py-1 rounded border flex items-center gap-1"
+                style={{ borderColor: conn.color, color: conn.color, background: conn.color + "0D" }}>
+                <Download className="w-3 h-3" /> Sync Data
+              </button>
+            </>
           ) : (
             <>
-              <button onClick={() => onNotify(conn)} className="text-xs px-2.5 py-1 rounded border" style={{ borderColor: "#C8A050", color: "#C8A050", background: "rgba(200,160,80,0.06)" }}>
-                Request Early Access
+              <button
+                onClick={() => onConnect(conn)}
+                className="text-xs px-2.5 py-1 rounded border"
+                style={{ borderColor: "#C8A050", color: "#C8A050", background: "rgba(200,160,80,0.06)" }}>
+                Connect
               </button>
               <button onClick={() => setExpanded(e => !e)} style={{ color: "var(--muted-foreground)" }}>
                 {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -602,7 +815,7 @@ function ConnectorSettingsCard({ conn, onNotify }: { conn: Connector; onNotify: 
           )}
         </div>
       </div>
-      {!conn.active && expanded && conn.pulls && (
+      {!conn.active && !isConnected && expanded && conn.pulls && (
         <div className="border-t px-4 py-3 space-y-2.5" style={{ borderColor: "var(--border)", background: "#0E0E16" }}>
           <div>
             <div className="text-xs uppercase tracking-wider mb-1" style={{ color: "var(--muted-foreground)" }}>Data pulled</div>
@@ -614,6 +827,15 @@ function ConnectorSettingsCard({ conn, onNotify }: { conn: Connector; onNotify: 
               <div className="text-xs" style={{ color: "var(--foreground)" }}>{conn.requires}</div>
             </div>
           )}
+        </div>
+      )}
+      {isConnected && (
+        <div className="border-t px-4 py-2 flex items-center gap-1.5" style={{ borderColor: "var(--border)", background: "#0E0E16" }}>
+          <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: "#4ADE80" }} />
+          <span className="text-xs" style={{ color: "#6B6980" }}>
+            Connected {connectedSource.connectedAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+            {conn.id === "custom" ? " · live API" : " · sample data on sync"}
+          </span>
         </div>
       )}
     </div>
@@ -640,7 +862,8 @@ export default function App() {
   const [sortCol, setSortCol]       = useState("pulseScore");
   const [sortDir, setSortDir]       = useState<"asc" | "desc">("desc");
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [notifyConn, setNotifyConn] = useState<Connector | null>(null);
+  const [connectModal, setConnectModal] = useState<Connector | null>(null);
+  const [connectedSources, setConnectedSources] = useState<Record<string, ConnectedSource>>({});
   // AI insight state
   const [aiInsight, setAiInsight]   = useState<InsightSections | null>(null);
   const [aiLoading, setAiLoading]   = useState(false);
@@ -675,6 +898,59 @@ export default function App() {
       setSourceMeta(m => m ? { ...m, lastUpdated: new Date() } : m);
       setIsRefreshing(false);
     }, 900);
+  }, []);
+
+  const handleConnected = useCallback((source: ConnectedSource) => {
+    setConnectedSources(prev => ({ ...prev, [source.connectorId]: source }));
+  }, []);
+
+  const handleSync = useCallback(async (connectorId: string, credentials: Record<string, string>) => {
+    if (connectorId === "custom") {
+      try {
+        const res = await fetch("/api/connector/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ connectorId, credentials }),
+        });
+        const json = await res.json() as { rows?: Row[]; error?: string };
+        if (res.ok && json.rows?.length) {
+          const ep = credentials["endpoint"] ?? "Custom API";
+          setData(json.rows);
+          setSourceMeta(buildMeta(json.rows, "custom_api.json", `Custom API — ${ep}`));
+          setView("app"); setActiveTab("dashboard");
+        }
+      } catch { /* silent — connector modal already closed */ }
+    } else {
+      // Generate plausible demo data tagged with the connector name
+      const conn = CONNECTORS.find(c => c.id === connectorId);
+      const label = conn?.name ?? connectorId;
+      const markets = ["SE", "DK", "NO", "DE", "UK"];
+      const campaigns = ["Brand Search", "Generic Search", "Retargeting", "Prospecting", "Competitor Bidding"];
+      const devices = ["Desktop", "Mobile", "Tablet"];
+      const rows: Row[] = [];
+      let id = 1;
+      for (const market of markets) {
+        for (const campaign of campaigns.slice(0, 3)) {
+          const impressions = Math.round(5000 + Math.random() * 40000);
+          const clicks = Math.round(impressions * (0.02 + Math.random() * 0.08));
+          const cost = Math.round(clicks * (0.4 + Math.random() * 2.5));
+          const conversions = Math.round(clicks * (0.01 + Math.random() * 0.07));
+          const revenue = Math.round(conversions * (40 + Math.random() * 120));
+          rows.push({
+            id: String(id++),
+            date: new Date(Date.now() - Math.random() * 30 * 86400000).toISOString().split("T")[0],
+            market, campaign,
+            impressions, clicks, cost, conversions, revenue,
+            profit: revenue - cost,
+            device: devices[Math.floor(Math.random() * 3)],
+            destination: "", supplier: label, funnelStep: "",
+          });
+        }
+      }
+      setData(rows);
+      setSourceMeta(buildMeta(rows, `${connectorId}_sample.json`, `${label} — Sample Data`));
+      setView("app"); setActiveTab("dashboard");
+    }
   }, []);
 
   const addManualRow = useCallback(() => {
@@ -713,7 +989,7 @@ export default function App() {
     const rawSegs: SegmentRow[] = [];
     for (const [key, rows] of segMap) { const [market, campaign, device] = key.split("||"); const k = calcKPIs(rows); const ps = calcPulseScore(k, gCPC, gCPA); rawSegs.push({ ...k, market, campaign, device, pulseScore: ps, status: pulseStatus(ps) }); }
     let segs = filterStatus !== "All" ? rawSegs.filter(s => s.status === filterStatus) : rawSegs;
-    segs = [...segs].sort((a, b) => { const av = (a as Record<string, unknown>)[sortCol] ?? 0; const bv = (b as Record<string, unknown>)[sortCol] ?? 0; return sortDir === "asc" ? (Number(av) - Number(bv)) : (Number(bv) - Number(av)); });
+    segs = [...segs].sort((a, b) => { const av = (a as unknown as Record<string, unknown>)[sortCol] ?? 0; const bv = (b as unknown as Record<string, unknown>)[sortCol] ?? 0; return sortDir === "asc" ? (Number(av) - Number(bv)) : (Number(bv) - Number(av)); });
     const byDate = new Map<string, { cost: number; revenue: number; conversions: number }>();
     for (const r of filtered) { if (!byDate.has(r.date)) byDate.set(r.date, { cost:0, revenue:0, conversions:0 }); const d = byDate.get(r.date)!; d.cost += r.cost; d.revenue += r.revenue; d.conversions += r.conversions; }
     const timeChart = [...byDate.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(([date, v]) => ({ date: date.slice(5), spend: Math.round(v.cost), revenue: Math.round(v.revenue), conversions: v.conversions }));
@@ -867,8 +1143,10 @@ export default function App() {
                   <div className="flex items-center justify-between mt-auto">
                     {conn.active ? (
                       <span className="text-xs font-medium" style={{ color: "#4ADE80" }}>● Active</span>
+                    ) : connectedSources[conn.id] ? (
+                      <span className="text-xs font-medium" style={{ color: "#4ADE80" }}>● Connected</span>
                     ) : (
-                      <span className="text-xs font-medium" style={{ color: "#F59E0B" }}>○ Coming Soon</span>
+                      <span className="text-xs font-medium" style={{ color: "#6B6980" }}>○ API Ready</span>
                     )}
                     {conn.active ? (
                       <button onClick={() => { if (conn.id === "csv") { fileRef.current?.click(); } else if (conn.id === "manual") { setShowManual(true); setView("app"); setActiveTab("data"); } else { loadDemo(); } }}
@@ -876,11 +1154,17 @@ export default function App() {
                         style={{ borderColor: "#4ADE80", color: "#4ADE80", background: "rgba(74,222,128,0.08)" }}>
                         Connect
                       </button>
+                    ) : connectedSources[conn.id] ? (
+                      <button onClick={() => handleSync(conn.id, connectedSources[conn.id].credentials)}
+                        className="text-xs px-3 py-1 rounded border font-medium flex items-center gap-1"
+                        style={{ borderColor: conn.color, color: conn.color, background: conn.color + "10" }}>
+                        <Download className="w-3 h-3" /> Sync
+                      </button>
                     ) : (
-                      <button onClick={() => setNotifyConn(conn)}
+                      <button onClick={() => setConnectModal(conn)}
                         className="text-xs px-3 py-1 rounded border font-medium"
-                        style={{ borderColor: "var(--border)", color: "var(--muted-foreground)", background: "var(--secondary)" }}>
-                        Notify Me
+                        style={{ borderColor: "#C8A050", color: "#C8A050", background: "rgba(200,160,80,0.08)" }}>
+                        Connect
                       </button>
                     )}
                   </div>
@@ -926,7 +1210,14 @@ export default function App() {
           </div>
         </div>
 
-        {notifyConn && <NotifyModal connector={notifyConn} onClose={() => setNotifyConn(null)} />}
+        {connectModal && (
+          <ConnectModal
+            connector={connectModal}
+            onClose={() => setConnectModal(null)}
+            onConnected={handleConnected}
+            onSync={handleSync}
+          />
+        )}
       </div>
     );
   }
@@ -1503,7 +1794,13 @@ export default function App() {
               </div>
               <div className="p-4 space-y-3" style={{ background:"var(--card)" }}>
                 {CONNECTORS.map(conn => (
-                  <ConnectorSettingsCard key={conn.id} conn={conn} onNotify={setNotifyConn} />
+                  <ConnectorSettingsCard
+                    key={conn.id}
+                    conn={conn}
+                    connectedSource={connectedSources[conn.id]}
+                    onConnect={setConnectModal}
+                    onSync={handleSync}
+                  />
                 ))}
               </div>
             </div>
@@ -1544,8 +1841,14 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Notify Me modal */}
-      {notifyConn && <NotifyModal connector={notifyConn} onClose={() => setNotifyConn(null)} />}
+      {connectModal && (
+        <ConnectModal
+          connector={connectModal}
+          onClose={() => setConnectModal(null)}
+          onConnected={handleConnected}
+          onSync={handleSync}
+        />
+      )}
 
       {/* Spin keyframe for refresh icon */}
       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
