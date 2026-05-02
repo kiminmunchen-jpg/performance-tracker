@@ -325,7 +325,7 @@ interface InsightSections {
   hasAlerts: boolean;
 }
 
-function generateInsight(kpis: KPIs, segments: SegmentRow[], summaryType: "manager" | "specialist", funnelSteps: string[], sym: string): InsightSections {
+function generateInsight(kpis: KPIs, segments: SegmentRow[], summaryType: "manager" | "specialist", funnelSteps: string[], sym: string, overallScore: number): InsightSections {
   const f  = (n: number | null, d = 0) => n !== null ? `${sym}${Math.abs(n).toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d })}` : "N/A";
   const fp = (n: number | null) => n !== null ? (n * 100).toFixed(1) + "%" : "N/A";
   const fx = (n: number | null) => n !== null ? n.toFixed(2) + "x" : "N/A";
@@ -337,7 +337,7 @@ function generateInsight(kpis: KPIs, segments: SegmentRow[], summaryType: "manag
   const critSegs = segments.filter(s => s.status === "Critical");
   const warnSegs = segments.filter(s => s.status === "Warning");
   const strongSegs = segments.filter(s => s.status === "Strong");
-  const overallScore = calcPulseScore(kpis, kpis.cpc ?? 0, kpis.cpa ?? 0);
+  // overallScore is passed in from computed — same value shown in the UI ring
   const overallStatus = pulseStatus(overallScore);
   const hasAlerts = critSegs.length > 0 || warnSegs.length > 0;
   const portfolioLoss = segments.filter(s => s.profit < 0).reduce((sum, s) => sum + s.profit, 0);
@@ -1023,6 +1023,8 @@ export default function App() {
   const [aiInsight, setAiInsight]   = useState<InsightSections | null>(null);
   const [aiLoading, setAiLoading]   = useState(false);
   const [aiMode, setAiMode]         = useState<"ai" | "offline" | "idle">("idle");
+  const [isAiGenerated, setIsAiGenerated] = useState<boolean | null>(null);
+  const [filterJustCleared, setFilterJustCleared] = useState(false);
   const lastFetchKey = useRef("");
   const fileRef = useRef<HTMLInputElement>(null);
   const sym = CURRENCIES[settings.currency] ?? "€";
@@ -1155,9 +1157,11 @@ export default function App() {
     for (const r of filtered) { if (!campMap.has(r.campaign)) campMap.set(r.campaign, []); campMap.get(r.campaign)!.push(r); }
     const campaignProfit = [...campMap.entries()].map(([camp, rows]) => ({ campaign: camp.length > 16 ? camp.slice(0,14)+"…" : camp, profit: Math.round(calcKPIs(rows).profit) }));
     const funnelSteps = [...new Set(filtered.map(r => r.funnelStep).filter(Boolean))];
-    const insights = generateInsight(filtKPIs, rawSegs, settings.summaryType, funnelSteps, sym);
+    // Calculate overallScore once using global benchmarks — passed to generateInsight so
+    // the UI ring, alert text, and AI prompt all reference the exact same number.
     const overallScore = calcPulseScore(filtKPIs, gCPC, gCPA);
-    return { filtKPIs, segs, rawSegs, insights, timeChart, marketCVR, campaignProfit, overallScore, overallStatus: pulseStatus(overallScore) };
+    const insights = generateInsight(filtKPIs, rawSegs, settings.summaryType, funnelSteps, sym, overallScore);
+    return { filtKPIs, segs, rawSegs, insights, timeChart, marketCVR, campaignProfit, overallScore, overallStatus: pulseStatus(overallScore), filteredCount: filtered.length };
   }, [data, filterMarket, filterCampaign, filterDevice, filterStatus, settings.summaryType, sym, sortCol, sortDir]);
 
   const markets   = useMemo(() => ["All", ...new Set(data.map(r => r.market))],   [data]);
@@ -1176,6 +1180,7 @@ export default function App() {
   const triggerAIFetch = useCallback(async (kpis: KPIs, segments: SegmentRow[], overallScore: number, summaryType: "manager" | "specialist") => {
     setAiLoading(true);
     setAiInsight(null);
+    setIsAiGenerated(null);
     const patterns = detectPatterns(kpis);
     const { systemPrompt, userPrompt } = buildInsightPrompt(kpis, segments, patterns, summaryType, sym, overallScore);
     const controller = new AbortController();
@@ -1193,10 +1198,12 @@ export default function App() {
       if (!json.text) throw new Error("empty");
       setAiInsight(parseAIResponse(json.text));
       setAiMode("ai");
+      setIsAiGenerated(true);
     } catch {
       clearTimeout(timer);
       setAiInsight(null);
       setAiMode("offline");
+      setIsAiGenerated(false);
     } finally {
       setAiLoading(false);
     }
@@ -1222,15 +1229,42 @@ export default function App() {
   const handleSort = (col: string) => { if (sortCol === col) setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol(col); setSortDir("desc"); } };
 
   // Insight attribution line
+  const hasActiveFilters = filterMarket !== "All" || filterCampaign !== "All" || filterDevice !== "All" || filterStatus !== "All";
+
   const insightAttribution = useMemo(() => {
     if (!sourceMeta) return null;
-    const parts = [sourceMeta.name, `${sourceMeta.rowCount} rows`, sourceMeta.markets.join(", ")];
+    const rowCount = hasActiveFilters && computed?.filteredCount != null ? computed.filteredCount : sourceMeta.rowCount;
+    const marketDesc = filterMarket !== "All" ? `${filterMarket} only` : sourceMeta.markets.join(", ");
+    const parts = [sourceMeta.name, `${rowCount} rows`, marketDesc];
     if (sourceMeta.dateMin && sourceMeta.dateMax) {
       const d1 = fmtShortDate(sourceMeta.dateMin); const d2 = fmtShortDate(sourceMeta.dateMax);
       parts.push(d1 === d2 ? d1 : `${d1} – ${d2}`);
     }
     return parts.join(" · ");
-  }, [sourceMeta]);
+  }, [sourceMeta, hasActiveFilters, computed, filterMarket]);
+
+  const activeFilterDesc = [
+    filterMarket   !== "All" ? filterMarket   : null,
+    filterCampaign !== "All" ? filterCampaign : null,
+    filterDevice   !== "All" ? filterDevice   : null,
+    filterStatus   !== "All" ? filterStatus   : null,
+  ].filter(Boolean).join(", ");
+
+  const clearFilters = useCallback(() => {
+    setFilterMarket("All");
+    setFilterCampaign("All");
+    setFilterDevice("All");
+    setFilterStatus("All");
+    setFilterJustCleared(true);
+  }, []);
+
+  // Auto-regenerate insights when filters are cleared via the banner button
+  useEffect(() => {
+    if (!filterJustCleared || !computed || aiLoading) return;
+    setFilterJustCleared(false);
+    lastFetchKey.current = "";
+    void triggerAIFetch(computed.filtKPIs, computed.rawSegs, computed.overallScore, settings.summaryType);
+  }, [filterJustCleared, computed, aiLoading, triggerAIFetch, settings.summaryType]);
 
   // ── LANDING ──────────────────────────────────────────────────────────────────
 
@@ -1717,12 +1751,12 @@ export default function App() {
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
                       Analysing with AI…
                     </span>
-                  ) : aiMode === "ai" ? (
+                  ) : isAiGenerated === true ? (
                     <span className="flex items-center gap-1.5 text-xs" style={{ color:"#4ADE80" }}>
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background:"#4ADE80", boxShadow:"0 0 5px #4ADE80" }} />
                       AI Analysis
                     </span>
-                  ) : aiMode === "offline" ? (
+                  ) : isAiGenerated === false ? (
                     <span className="flex items-center gap-1.5 text-xs" style={{ color:"#6B6980" }}>
                       <span className="w-1.5 h-1.5 rounded-full bg-gray-500" />
                       Offline Analysis
@@ -1805,6 +1839,19 @@ export default function App() {
             /* Insights content (AI or simulated fallback) */
             ) : activeInsights ? (
               <>
+                {/* Filter warning banner */}
+                {hasActiveFilters && (
+                  <div className="flex items-center gap-3 rounded-lg px-4 py-2.5 text-xs" style={{ background:"rgba(245,158,11,0.07)", borderLeft:"3px solid #F59E0B" }}>
+                    <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" style={{ color:"#F59E0B" }} />
+                    <span style={{ color:"#D4A84B", lineHeight:1.5 }}>
+                      Insights reflect filtered data only ({activeFilterDesc}). Clear filters to analyse the full portfolio.
+                    </span>
+                    <button onClick={clearFilters} className="ml-auto flex-shrink-0 text-xs px-2.5 py-1 rounded font-medium" style={{ background:"rgba(245,158,11,0.15)", color:"#F59E0B", border:"1px solid rgba(245,158,11,0.3)" }}>
+                      Clear Filters
+                    </button>
+                  </div>
+                )}
+
                 {/* Hero card */}
                 <div className="rounded-lg border p-5 flex items-start gap-6"
                   style={{ background:"var(--card)", borderColor:"var(--border)", borderLeft:"2px solid #C8A050" }}>
@@ -1814,6 +1861,11 @@ export default function App() {
                     <div className="font-terminal text-3xl font-bold" style={{ color:status==="Strong"?"#4ADE80":status==="Good"?"#4A9EFF":status==="Warning"?"#F59E0B":"#EF4444" }}>
                       {status}
                     </div>
+                    {hasActiveFilters && (
+                      <span className="inline-block mt-1 mb-0.5 text-xs px-2 py-0.5 rounded-full" style={{ background:"rgba(245,158,11,0.15)", color:"#F59E0B", border:"1px solid rgba(245,158,11,0.25)" }}>
+                        Filtered view
+                      </span>
+                    )}
                     <div className="flex gap-4 mt-1.5 text-xs font-terminal" style={{ color:"var(--muted-foreground)" }}>
                       <span>ROAS {fmtX(kpis.roas)}</span>
                       <span>CVR {fmtPct(kpis.cvr)}</span>
@@ -1821,9 +1873,13 @@ export default function App() {
                       <span>Margin {fmtPct(kpis.profitMargin)}</span>
                     </div>
                     {insightAttribution && (
-                      <div className="mt-3 flex items-center gap-1.5 text-xs" style={{ color:"#6B6980" }}>
-                        <Database className="w-3 h-3 flex-shrink-0" />
-                        <span>Analysis based on: {insightAttribution}</span>
+                      <div className="mt-3 flex items-center gap-1.5 text-xs flex-wrap">
+                        <Database className="w-3 h-3 flex-shrink-0" style={{ color:"#6B6980" }} />
+                        <span style={{ color:"#6B6980" }}>Analysis based on: {insightAttribution}</span>
+                        {hasActiveFilters
+                          ? <span style={{ color:"#F59E0B" }}>· ⚠ not full portfolio</span>
+                          : <span style={{ color:"#6B6980" }}>· full dataset</span>
+                        }
                       </div>
                     )}
                   </div>
