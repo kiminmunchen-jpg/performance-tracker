@@ -20,7 +20,8 @@ router.post("/insights", async (req: Request, res: Response) => {
     return;
   }
 
-  try {
+  // Attempt the upstream call with one automatic retry on 429 (free-tier rate limit)
+  const callUpstream = async (attempt: number): Promise<Response> => {
     const upstream = await fetch(ANYAPI_BASE, {
       method: "POST",
       headers: {
@@ -36,8 +37,23 @@ router.post("/insights", async (req: Request, res: Response) => {
         max_tokens: 1400,
         temperature: 0.3,
       }),
-      signal: AbortSignal.timeout(22000),
+      signal: AbortSignal.timeout(28000),
     });
+
+    if (upstream.status === 429 && attempt < 3) {
+      // Back off progressively — free tier RPM limits need time to clear
+      const retryAfter = Number(upstream.headers.get("retry-after") ?? "0");
+      const delay = retryAfter > 0 ? retryAfter * 1000 : attempt === 1 ? 20000 : 30000;
+      req.log.warn({ attempt, delay }, "Rate limited by AnyAPI — retrying");
+      await new Promise(r => setTimeout(r, delay));
+      return callUpstream(attempt + 1);
+    }
+
+    return upstream;
+  };
+
+  try {
+    const upstream = await callUpstream(1);
 
     if (!upstream.ok) {
       const detail = await upstream.text().catch(() => "");
@@ -48,8 +64,7 @@ router.post("/insights", async (req: Request, res: Response) => {
 
     const json = await upstream.json() as { choices?: { message?: { content?: string } }[] };
     const text = json.choices?.[0]?.message?.content ?? "";
-    // Log the first 300 chars so we can verify the model's response format
-    req.log.info({ responsePreview: text.slice(0, 300) }, "AI response received");
+    req.log.info({ chars: text.length }, "AI response received");
     res.json({ text });
   } catch (err) {
     req.log.error({ err }, "AI API call failed");

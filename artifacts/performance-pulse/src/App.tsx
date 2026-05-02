@@ -748,7 +748,7 @@ export default function App() {
     const patterns = detectPatterns(kpis);
     const { systemPrompt, userPrompt } = buildInsightPrompt(kpis, segments, patterns, summaryType, sym, overallScore);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 16000);
+    const timer = setTimeout(() => controller.abort(), 40000);
     try {
       const res = await fetch("/api/insights", {
         method: "POST",
@@ -1353,7 +1353,7 @@ export default function App() {
                     </div>
                   </div>
                 ))}
-                <p className="text-center text-xs" style={{ color:"#6B6980" }}>AI is reading your campaign data — this takes a few seconds…</p>
+                <p className="text-center text-xs" style={{ color:"#6B6980" }}>AI is reading your campaign data — free tier may take up to 30s…</p>
               </div>
 
             /* Insights content (AI or simulated fallback) */
