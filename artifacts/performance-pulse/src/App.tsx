@@ -375,18 +375,79 @@ function generateInsight(kpis: KPIs, segments: SegmentRow[], summaryType: "manag
     const bestDesc = bestSeg ? `${bestSeg.market} ${bestSeg.campaign} is the strongest segment at ${fx(bestSeg.roas)} ROAS with ${f(bestSeg.profit, 0)} profit.` : "";
     const executive = [`Total spend of ${f(kpis.cost, 0)} is generating ${f(kpis.revenue, 0)} in revenue, with an overall ROAS of ${fx(kpis.roas)}.`, kpis.profit >= 0 ? `The portfolio is net profitable at ${f(kpis.profit, 0)}, driven by ${strongSegs.length} strong segment${strongSegs.length !== 1 ? "s" : ""}.` : `The portfolio is net loss-making at ${f(kpis.profit, 0)} — profitable segments are being offset by underperformers.`, lossText || bestDesc].filter(Boolean).join(" ");
     const diagnosis = critSegs.length > 0 ? `The primary issue is ${critSegs.length} Critical segment${critSegs.length > 1 ? "s" : ""} running below break-even. ${critSegs.map(s => `${s.market} ${s.campaign} is at ${fx(s.roas)} ROAS — every ${sym} spent is returning only ${fd((s.roas ?? 0), 2)} back`).join(". ")}.` : (kpis.cvr ?? 0) < 0.02 ? `The portfolio is converting at ${fp(kpis.cvr)} — below the minimum effective threshold of 2%. Traffic is being acquired but not turned into revenue efficiently.` : `Portfolio efficiency is ${overallStatus.toLowerCase()}. The main risk is whether current spend levels remain sustainable as volume scales.`;
-    const causes = [kpis.profit < 0 || critSegs.length > 0 ? `The revenue per conversion (${f((kpis.revenue / Math.max(kpis.conversions, 1)), 0)}) is not covering acquisition costs (CPA ${f(kpis.cpa, 0)}) on loss-making segments.` : `Profitable segments are healthy — the issue is drag from underperforming campaigns that inflate total cost.`, (kpis.cvr ?? 0) < 0.03 ? `Conversion rate of ${fp(kpis.cvr)} suggests the funnel is losing visitors before they complete — likely a relevance or trust issue mid-journey.` : `Conversion rate of ${fp(kpis.cvr)} is above minimum threshold, though there is room to improve towards 4%+.`, portfolioLoss < 0 ? `Loss-making segments are consuming budget that could be reallocated to segments with proven positive returns.` : `Budget distribution appears reasonable given current performance signals.`];
+    const causes = [critSegs.length > 0 ? `${critSegs.map(s => `${s.market} / ${s.campaign} (ROAS ${fx(s.roas)})`).join(", ")} ${critSegs.length === 1 ? "is" : "are"} running below 1.0x break-even — every ${sym}1 spent is returning less than ${sym}1, meaning these campaigns are structurally loss-making at current bids.` : kpis.profit < 0 ? `Portfolio is net loss-making — underperforming campaigns are consuming budget faster than profitable ones generate returns.` : `Profitable campaigns are healthy — the risk is efficiency drag from borderline segments inflating total cost.`, (kpis.cvr ?? 0) < 0.03 ? `Conversion rate of ${fp(kpis.cvr)} suggests the funnel is losing visitors before they complete — likely a relevance or trust issue mid-journey.` : `Conversion rate of ${fp(kpis.cvr)} is above minimum threshold, though there is room to improve towards 4%+.`, portfolioLoss < 0 ? `Loss-making segments are consuming budget that could be reallocated to segments with proven positive returns.` : `Budget distribution appears reasonable given current performance signals.`];
     const actions = [critSegs.length > 0 ? `Pause or apply hard CPA caps on: ${critSegs.map(s => `${s.market} ${s.campaign}`).join(", ")} — these are destroying value at current spend levels.` : null, portfolioLoss < 0 ? `Do not increase total budget until losses are resolved. The ${f(portfolioLoss, 0)} drag from underperformers will scale proportionally.` : null, strongSegs.length > 0 ? `Reallocate freed budget to strong segments — ${strongSegs.map(s => `${s.market} ${s.campaign}`).join(", ")} — where ROAS and profit are proven.` : null, warnSegs.length > 0 ? `Set 7-day review trigger for Warning segments (${warnSegs.map(s => `${s.market} ${s.campaign}`).join(", ")}). If no improvement, move to pause.` : null, `Review the overall bid strategy — where campaigns are loss-making, switch to target CPA or target ROAS automated bidding to set an economic floor.`].filter(Boolean) as string[];
     const risks = [portfolioLoss < 0 ? `Continued spend on loss-making segments (${f(portfolioLoss, 0)} current losses) will compound if budget increases are applied portfolio-wide.` : `Current profitability is fragile — any CPC increase of more than 15–20% could push ${warnSegs.length > 0 ? warnSegs.length + " Warning" : "borderline"} segments into loss.`, (kpis.roas ?? 0) < 2 ? `Portfolio ROAS at ${fx(kpis.roas)} is close to break-even — limited headroom before the overall portfolio becomes loss-making.` : `Maintaining ROAS above 2x requires holding CPCs stable. Monitor for competitor activity that could inflate bid prices.`, `Seasonality and competitor bid pressure can shift CVR and CPA rapidly — set automated alerts if CVR drops below ${fp((kpis.cvr ?? 0) * 0.8)} or CPA rises above ${f((kpis.cpa ?? 0) * 1.3, 0)}.`];
     return { alerts, executive, diagnosis, causes, actions, abTests, risks, hasAlerts };
   }
 
   const mostBrokenSeg = critSegs[0] ?? warnSegs[0];
-  const executive = mostBrokenSeg ? `${mostBrokenSeg.market} / ${mostBrokenSeg.campaign}: ROAS ${fx(mostBrokenSeg.roas)} against minimum viable threshold of 1.0x. CPA is ${f(mostBrokenSeg.cpa, 0)}. CVR ${fp(mostBrokenSeg.cvr)}. Pulse Score ${mostBrokenSeg.pulseScore}/100. Check bid strategy, audience alignment, and whether destination margin supports this channel.` : `Portfolio KPI summary: ROAS ${fx(kpis.roas)}, CVR ${fp(kpis.cvr)}, CPA ${f(kpis.cpa, 0)}, CTR ${fp(kpis.ctr)}, CPC ${f(kpis.cpc, 2)}, Profit ${f(kpis.profit, 0)}, Margin ${fp(kpis.profitMargin)}. Pulse ${overallScore}/100 — ${overallStatus}.`;
-  const diagnosis = critSegs.length > 0 ? `Primary pattern: ${critSegs.length > 1 ? "multiple segments with" : "single segment with"} ROAS below 1.0x and negative profit. ${critSegs.map(s => `${s.market} ${s.campaign}: ROAS ${fx(s.roas)}, CPA ${f(s.cpa, 0)}, CVR ${fp(s.cvr)}, clicks ${s.clicks.toLocaleString()}, conversions ${s.conversions}`).join("; ")}.` : (kpis.cvr ?? 0) < 0.02 ? `Primary pattern: funnel leak below click-to-conversion. Portfolio CVR at ${fp(kpis.cvr)} — threshold for viable performance is 2%, optimal is 4%+. ${warnSegs.length > 0 ? `Warning segments dragging: ${warnSegs.map(s => `${s.market} ${s.campaign} CVR ${fp(s.cvr)}`).join(", ")}.` : ""}` : `No critical KPI failures detected. Highest-risk metric: ${(kpis.roas ?? 0) < 2 ? `ROAS at ${fx(kpis.roas)} — below 2x efficiency threshold` : `CPA at ${f(kpis.cpa, 0)} — monitor for upward drift`}.`;
-  const causes = [critSegs.length > 0 ? `ROAS failure: revenue per conversion (${f(kpis.revenue / Math.max(kpis.conversions, 1), 0)}) is below CPA (${f(avgPortfolioCPA, 0)}) on critical segments — the product margin may not support this channel at current CPCs.` : `No ROAS failures at portfolio level — issue is efficiency drag from borderline segments.`, (kpis.cvr ?? 0) < 0.03 ? `CVR at ${fp(kpis.cvr)} — check landing page relevance score, form friction, and whether ad creative matches destination copy. A/B test required on funnel entry point.` : `CVR at ${fp(kpis.cvr)} — above minimum threshold. Optimise towards 4%+ via landing page iteration.`, critSegs.length > 0 ? `CPA on Critical segments (${critSegs.map(s => `${s.market}: ${f(s.cpa, 0)}`).join(", ")}) is ${critSegs[0]?.cpa && avgPortfolioCPA > 0 ? ((critSegs[0].cpa / avgPortfolioCPA) * 100 - 100).toFixed(0) + "% above" : "well above"} the portfolio average of ${f(avgPortfolioCPA, 0)}.` : `CPA ${f(avgPortfolioCPA, 0)} is within an acceptable range — focus on holding this while scaling volume.`];
-  const actions = [critSegs.length > 0 ? `Pause ${critSegs.map(s => `${s.market} ${s.campaign}`).join(" and ")} — ROAS is ${critSegs.map(s => fx(s.roas)).join("/")} against minimum 1.0x threshold. No amount of optimisation justifies continued spend at this loss rate.` : null, `Run device-level segmentation audit — check if ROAS and CVR gaps are concentrated in Mobile or Desktop to identify whether bid adjustments by device would recover efficiency.`, critSegs.length > 0 ? `Switch Critical segments from manual CPC to target ROAS (tROAS) bidding at 1.5x minimum before re-enabling — this sets an economic floor and prevents continued loss accumulation.` : `Test 20% budget uplift on ${strongSegs.length > 0 ? strongSegs.map(s => `${s.market} ${s.campaign}`).join(", ") : "strongest segments"} — measure CPA drift over 7 days before full reallocation.`, `Isolate the ${mostBrokenSeg ? fp(mostBrokenSeg.cvr) + " CVR" : "lowest CVR"} segment for a dedicated funnel audit — map every step from ad click to conversion and identify the highest drop-off point.`, `Set automated alerts: CPA > ${f((avgPortfolioCPA || 30) * 1.3, 0)}, ROAS < 1.5x, CVR < ${fp((kpis.cvr ?? 0.015) * 0.75)}. Check daily for the next 14 days during any bid strategy changes.`].filter(Boolean) as string[];
-  const risks = [`${critSegs.length > 0 ? `Critical segments (${critSegs.map(s => `${s.market} ${s.campaign}`).join(", ")}) have CPA of ${critSegs.map(s => f(s.cpa, 0)).join("/")} against portfolio average ${f(avgPortfolioCPA, 0)} — if volume scales, losses compound non-linearly.` : `ROAS at ${fx(kpis.roas)} — any CPC increase above 15% risks pushing borderline segments below break-even.`}`, `CVR of ${fp(kpis.cvr)} leaves limited headroom. If traffic quality degrades (broader targeting, new geos, lookalike fatigue), CVR will drop and CPA will spike simultaneously.`, `Monitor bid inflation — if competitors increase spend in ${critSegs.length > 0 ? critSegs.map(s => s.market).join("/") : "key markets"}, CPCs will rise and efficiency will deteriorate further. Set weekly CPC benchmarks by market.`];
+
+  // Issue 3: Narrative executive summary — worst performer, broken KPI, consequence, action
+  const executive = (() => {
+    if (!mostBrokenSeg) {
+      return `Portfolio is ${overallStatus.toLowerCase()} at ${overallScore}/100 — ROAS ${fx(kpis.roas)}, CVR ${fp(kpis.cvr)}, profit ${f(kpis.profit, 0)}. ${(kpis.roas ?? 0) > 3 ? `Strong returns across all campaigns; priority is scaling volume on proven segments without degrading CPA.` : `Efficiency is adequate but headroom is limited — defend current CPA while testing for CVR gains.`}`;
+    }
+    const s = mostBrokenSeg;
+    const roasLine = `${s.market} / ${s.campaign} is the highest-priority issue — ROAS of ${fx(s.roas)} means every ${sym}1 spent returns only ${sym}${((s.roas ?? 0)).toFixed(2)}.`;
+    const lossLine = s.profit < 0 ? ` Combined loss is ${f(s.profit, 0)}.` : ` Pulse Score is ${s.pulseScore}/100.`;
+    const actionLine = (s.roas ?? 0) < 1
+      ? ` This campaign should be paused immediately pending a full bid strategy and margin review.`
+      : (s.cvr ?? 0) < 0.02
+        ? ` Until CVR (currently ${fp(s.cvr)}) improves, increasing spend will compound losses.`
+        : ` Left unaddressed, this will continue to drag down overall portfolio ROAS.`;
+    return roasLine + lossLine + actionLine;
+  })();
+
+  const diagnosis = critSegs.length > 0
+    ? `Primary pattern: ${critSegs.length > 1 ? "multiple campaigns with" : "single campaign with"} ROAS below 1.0x and negative profit. ${critSegs.map(s => `${s.market} / ${s.campaign}: ROAS ${fx(s.roas)}, CPA ${f(s.cpa, 0)}, CVR ${fp(s.cvr)}, clicks ${s.clicks.toLocaleString()}, conversions ${s.conversions}`).join("; ")}.`
+    : (kpis.cvr ?? 0) < 0.02
+      ? `Primary pattern: funnel leak below click-to-conversion. Portfolio CVR at ${fp(kpis.cvr)} — threshold for viable performance is 2%, optimal is 4%+. ${warnSegs.length > 0 ? `Warning campaigns dragging: ${warnSegs.map(s => `${s.market} / ${s.campaign} CVR ${fp(s.cvr)}`).join(", ")}.` : ""}`
+      : `No critical KPI failures detected. Highest-risk metric: ${(kpis.roas ?? 0) < 2 ? `ROAS at ${fx(kpis.roas)} — below 2x efficiency threshold` : `CPA at ${f(kpis.cpa, 0)} — monitor for upward drift`}.`;
+
+  // Issue 2: Segment-specific causes — diagnose ROAS vs break-even, CVR as root cause vs CPC-driven,
+  // CPA vs revenue-per-conversion. Never mix portfolio averages into segment-level sentences.
+  const causes: string[] = [];
+  const diagSegs = [...critSegs, ...warnSegs].slice(0, 3);
+  if (diagSegs.length > 0) {
+    for (const s of diagSegs) {
+      const revPerConv = s.conversions > 0 ? s.revenue / s.conversions : 0;
+      const cvrIsRoot  = (s.cvr ?? 0) < 0.015;
+      const cpaExceedsRev = revPerConv > 0 && (s.cpa ?? 0) > revPerConv;
+      if ((s.roas ?? 0) < 1) {
+        const rootCause = cvrIsRoot
+          ? `CVR of ${fp(s.cvr)} is the root cause — ${s.clicks.toLocaleString()} clicks produced only ${s.conversions} conversions, driving CPA to ${f(s.cpa, 0)}`
+          : cpaExceedsRev
+            ? `CPA of ${f(s.cpa, 0)} exceeds revenue per conversion of ${f(revPerConv, 0)} — the margin cannot support this acquisition cost at current CPCs`
+            : `CPC of ${f(s.cpc, 2)} is inflating CPA to ${f(s.cpa, 0)} against revenue per conversion of ${f(revPerConv, 0)}`;
+        causes.push(`${s.market} / ${s.campaign}: ROAS ${fx(s.roas)} is below 1.0x break-even. ${rootCause}.`);
+      } else {
+        const revPerConvLine = revPerConv > 0 ? ` Revenue per conversion is ${f(revPerConv, 0)}.` : "";
+        causes.push(`${s.market} / ${s.campaign}: ROAS ${fx(s.roas)}, CVR ${fp(s.cvr)}, CPA ${f(s.cpa, 0)} — below efficiency threshold.${revPerConvLine}`);
+      }
+    }
+  } else {
+    causes.push(`No ROAS failures at portfolio level — primary risk is efficiency drift from borderline campaigns.`);
+    causes.push((kpis.cvr ?? 0) < 0.03
+      ? `CVR at ${fp(kpis.cvr)} — check landing page relevance, form friction, and ad-to-page message match. A/B test required on funnel entry point.`
+      : `CVR at ${fp(kpis.cvr)} — above minimum threshold. Optimise towards 4%+ via landing page iteration.`);
+  }
+
+  const actions = [
+    critSegs.length > 0 ? `Pause ${critSegs.map(s => `${s.market} / ${s.campaign}`).join(" and ")} — ROAS is ${critSegs.map(s => fx(s.roas)).join("/")} against minimum 1.0x threshold. No amount of optimisation justifies continued spend at this loss rate.` : null,
+    `Run device-level segmentation audit — check if ROAS and CVR gaps are concentrated in Mobile or Desktop to identify whether bid adjustments by device would recover efficiency.`,
+    critSegs.length > 0 ? `Switch Critical campaigns from manual CPC to target ROAS (tROAS) bidding at 1.5x minimum before re-enabling — this sets an economic floor and prevents continued loss accumulation.` : `Test 20% budget uplift on ${strongSegs.length > 0 ? strongSegs.map(s => `${s.market} / ${s.campaign}`).join(", ") : "strongest campaigns"} — measure CPA drift over 7 days before full reallocation.`,
+    `Isolate the ${mostBrokenSeg ? fp(mostBrokenSeg.cvr) + " CVR" : "lowest CVR"} campaign for a dedicated funnel audit — map every step from ad click to conversion and identify the highest drop-off point.`,
+    `Set automated alerts: CPA > ${f((avgPortfolioCPA || 30) * 1.3, 0)}, ROAS < 1.5x, CVR < ${fp((kpis.cvr ?? 0.015) * 0.75)}. Check daily for the next 14 days during any bid strategy changes.`,
+  ].filter(Boolean) as string[];
+
+  const risks = [
+    critSegs.length > 0
+      ? `Critical campaigns (${critSegs.map(s => `${s.market} / ${s.campaign}`).join(", ")}) — if volume scales without fixing the economics, losses compound non-linearly.`
+      : `ROAS at ${fx(kpis.roas)} — any CPC increase above 15% risks pushing borderline campaigns below break-even.`,
+    `CVR of ${fp(kpis.cvr)} at portfolio level leaves limited headroom. If traffic quality degrades (broader targeting, new geos, lookalike fatigue), CVR will drop and CPA will spike simultaneously.`,
+    `Monitor bid inflation — if competitors increase spend in ${critSegs.length > 0 ? critSegs.map(s => s.market).join("/") : "key markets"}, CPCs will rise and efficiency will deteriorate further. Set weekly CPC benchmarks by market.`,
+  ];
   return { alerts, executive, diagnosis, causes, actions, abTests, risks, hasAlerts };
 }
 
@@ -493,8 +554,9 @@ function buildInsightPrompt(
     `Under each header write the content. Use bullet points starting with - for lists. Keep each section focused and practical.`,
     ``,
     `CRITICAL RULES:`,
-    `1. LIKELY CAUSES: Every number you cite must come from the specific segment being diagnosed in that bullet. Never place a portfolio-level figure (e.g. portfolio CVR, portfolio CPA) in the same sentence as a segment-level figure. If you need to contrast, use a separate sentence.`,
-    `2. RECOMMENDED ACTIONS: Name each campaign exactly once, regardless of how many device rows it has in the data. Do not write "DE / Competitor Bidding (Desktop)" and "DE / Competitor Bidding (Mobile)" as separate items — they are already aggregated. Reference the campaign name only.`,
+    `1. LIKELY CAUSES: Never compare revenue per conversion to CPA as if they are equivalent — they are not. Instead diagnose each of these in order: (a) is ROAS below 1.0x break-even? If yes, state it. (b) Is CVR the root cause (too few conversions from available clicks), or are high CPCs the primary driver of a high CPA? State which. (c) Does CPA exceed revenue per conversion at the segment level, indicating structural margin failure? Use only numbers from the specific segment being diagnosed in each bullet. Never place a portfolio-level average in the same sentence as a segment-level metric.`,
+    `2. EXECUTIVE SUMMARY: Write 2-3 sentences as a narrative — not a list of stats or a stat card. Name the single worst-performing campaign, state its most broken KPI, quantify the financial consequence (total loss or wasted spend in the currency shown), and state the consequence of inaction.`,
+    `3. RECOMMENDED ACTIONS: Name each campaign exactly once. Data has already been aggregated by market + campaign — do not split by device.`,
   ].join("\n");
 
   return { systemPrompt: SYSTEM_PROMPT, userPrompt };
