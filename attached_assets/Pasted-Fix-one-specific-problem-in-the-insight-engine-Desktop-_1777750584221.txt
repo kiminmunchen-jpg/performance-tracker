@@ -1,0 +1,68 @@
+Fix one specific problem in the insight engine: 
+Desktop and Mobile rows for the same market + 
+campaign are being sent to the AI as separate 
+entries, causing every campaign to be listed 
+twice throughout the output.
+
+Fix this in the data preparation step BEFORE 
+the prompt is built — not in the prompt 
+instructions.
+
+In the buildInsightPrompt function (or wherever 
+segments are prepared for the AI), add an 
+aggregation step:
+
+Group rows by market + campaign (ignore device).
+For each group, sum:
+- spend
+- revenue  
+- profit
+- clicks
+- conversions
+- impressions
+
+Recalculate derived KPIs from the summed values:
+- ROAS = total revenue / total spend
+- CVR = total conversions / total clicks
+- CPA = total spend / total conversions
+- CTR = total clicks / total impressions
+- Profit margin = total profit / total revenue
+
+Keep the device breakdown available separately 
+but do not send it to the AI as separate rows.
+The AI should only see one row per 
+market + campaign combination.
+
+After aggregation the prompt should show:
+"DK / Generic Keywords — ROAS 0.83x, 
+combined spend €10,176, combined loss €1,676"
+
+NOT:
+"DK / Generic Keywords (Desktop) — ..."
+"DK / Generic Keywords (Mobile) — ..."
+
+Apply this same aggregation to:
+- The Alerts block
+- The Main Diagnosis segment list
+- The Recommended Actions campaign list
+- The Risks to Watch campaign list
+
+Also fix the Alerts block separately — 
+it is generated before the AI call using 
+the raw segment data. Apply the same 
+aggregation logic there too so the Alerts 
+block shows 2 critical campaigns not 4.
+
+After this fix the output should read:
+"2 campaigns are Critical" not 
+"4 segments are Critical"
+
+And Recommended Actions should read:
+"Pause DK Generic Keywords and 
+DE Competitor Bidding" not 
+"Pause DK Generic Keywords and 
+DK Generic Keywords and DE Competitor 
+Bidding and DE Competitor Bidding"
+
+Do not change anything else — only fix 
+the aggregation before the prompt is built.
