@@ -1032,7 +1032,6 @@ export default function App() {
   const [aiLoading, setAiLoading]   = useState(false);
   const [aiMode, setAiMode]         = useState<"ai" | "offline" | "idle">("idle");
   const [isAiGenerated, setIsAiGenerated] = useState<boolean | null>(null);
-  const [usedABTests, setUsedABTests] = useState<ABTest[]>([]);
   const [filterJustCleared, setFilterJustCleared] = useState(false);
   const lastFetchKey = useRef("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1229,6 +1228,20 @@ export default function App() {
     void triggerAIFetch(computed.filtKPIs, computed.rawSegs, computed.overallScore, settings.summaryType);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, settings.summaryType, data.length]);
+
+  const rerollABTests = useCallback(() => {
+    if (!computed || aiLoading || !activeInsights) return;
+    const patterns = detectPatterns(computed.filtKPIs);
+    const nextABTests = generateInsight(
+      computed.filtKPIs,
+      computed.rawSegs,
+      settings.summaryType,
+      [...new Set([...computed.rawSegs.map(r => r.funnelStep).filter(Boolean), ...(activeInsights.abTests.map(t => t.where).filter(Boolean))])],
+      sym,
+      computed.overallScore,
+    ).abTests.filter(t => !activeInsights.abTests.some(prev => prev.test === t.test));
+    setAiInsight({ ...activeInsights, abTests: nextABTests.length > 0 ? nextABTests : activeInsights.abTests });
+  }, [activeInsights, aiLoading, computed, settings.summaryType, sym]);
 
   const copySummary = useCallback(() => {
     if (!activeInsights) return;
@@ -1966,12 +1979,7 @@ export default function App() {
                       <button
                         onClick={() => {
                           if (!computed || aiLoading) return;
-                          setAiLoading(true);
-                          setAiInsight(null);
-                          setIsAiGenerated(null);
-                          const nextExcluded = [...usedABTests, ...activeInsights.abTests];
-                          setUsedABTests(nextExcluded);
-                          void triggerAIFetch(computed.filtKPIs, computed.rawSegs, computed.overallScore, settings.summaryType, nextExcluded);
+                          void rerollABTests();
                         }}
                         disabled={aiLoading}
                         className="text-xs px-3 py-1.5 rounded border font-medium"
