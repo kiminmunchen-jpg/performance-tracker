@@ -1962,6 +1962,24 @@ export default function App() {
 
                 {activeInsights.abTests.length > 0 && (
                   <InsightCard title="Suggested A/B Tests">
+                    <div className="flex justify-end mb-3">
+                      <button
+                        onClick={() => {
+                          if (!computed || aiLoading) return;
+                          setAiLoading(true);
+                          setAiInsight(null);
+                          setIsAiGenerated(null);
+                          const nextExcluded = [...usedABTests, ...activeInsights.abTests];
+                          setUsedABTests(nextExcluded);
+                          void triggerAIFetch(computed.filtKPIs, computed.rawSegs, computed.overallScore, settings.summaryType, nextExcluded);
+                        }}
+                        disabled={aiLoading}
+                        className="text-xs px-3 py-1.5 rounded border font-medium"
+                        style={{ borderColor:"#C8A050", color:"#C8A050", background:"rgba(200,160,80,0.07)", opacity: aiLoading ? 0.5 : 1 }}
+                      >
+                        New A/B ideas
+                      </button>
+                    </div>
                     <div className="space-y-3">
                       {activeInsights.abTests.map((t,i) => (
                         <div key={i} className="rounded-lg p-3" style={{ background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.07)" }}>
