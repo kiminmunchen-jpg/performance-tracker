@@ -1032,6 +1032,7 @@ export default function App() {
   const [aiLoading, setAiLoading]   = useState(false);
   const [aiMode, setAiMode]         = useState<"ai" | "offline" | "idle">("idle");
   const [isAiGenerated, setIsAiGenerated] = useState<boolean | null>(null);
+  const [abRerollTick, setAbRerollTick] = useState(0);
   const [filterJustCleared, setFilterJustCleared] = useState(false);
   const lastFetchKey = useRef("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1231,17 +1232,20 @@ export default function App() {
 
   const rerollABTests = useCallback(() => {
     if (!computed || aiLoading || !activeInsights) return;
-    const patterns = detectPatterns(computed.filtKPIs);
-    const nextABTests = generateInsight(
+    const allAB = generateInsight(
       computed.filtKPIs,
       computed.rawSegs,
       settings.summaryType,
-      [...new Set([...computed.rawSegs.map(r => r.funnelStep).filter(Boolean), ...(activeInsights.abTests.map(t => t.where).filter(Boolean))])],
+      [...new Set([...computed.rawSegs.map(r => r.funnelStep).filter(Boolean), ...activeInsights.abTests.map(t => t.where).filter(Boolean)])],
       sym,
       computed.overallScore,
-    ).abTests.filter(t => !activeInsights.abTests.some(prev => prev.test === t.test));
-    setAiInsight({ ...activeInsights, abTests: nextABTests.length > 0 ? nextABTests : activeInsights.abTests });
-  }, [activeInsights, aiLoading, computed, settings.summaryType, sym]);
+    ).abTests;
+    const rotated = allAB.length > 0
+      ? allAB.slice(abRerollTick % allAB.length).concat(allAB.slice(0, abRerollTick % allAB.length))
+      : activeInsights.abTests;
+    setAbRerollTick(t => t + 1);
+    setAiInsight({ ...activeInsights, abTests: rotated });
+  }, [abRerollTick, activeInsights, aiLoading, computed, settings.summaryType, sym]);
 
   const copySummary = useCallback(() => {
     if (!activeInsights) return;
