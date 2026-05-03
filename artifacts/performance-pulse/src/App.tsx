@@ -1232,6 +1232,9 @@ export default function App() {
 
   const rerollABTests = useCallback(() => {
     if (!computed || aiLoading || !activeInsights) return;
+    const nextExcluded = [...activeInsights.abTests, ...computed.rawSegs.flatMap(r => r.funnelStep ? [{ test: r.funnelStep, where: r.funnelStep }] : [])];
+    void triggerAIFetch(computed.filtKPIs, computed.rawSegs, computed.overallScore, settings.summaryType, nextExcluded);
+    setAbRerollTick(t => t + 1);
     const allAB = generateInsight(
       computed.filtKPIs,
       computed.rawSegs,
@@ -1240,12 +1243,8 @@ export default function App() {
       sym,
       computed.overallScore,
     ).abTests;
-    const rotated = allAB.length > 0
-      ? allAB.slice(abRerollTick % allAB.length).concat(allAB.slice(0, abRerollTick % allAB.length))
-      : activeInsights.abTests;
-    setAbRerollTick(t => t + 1);
-    setAiInsight({ ...activeInsights, abTests: rotated });
-  }, [abRerollTick, activeInsights, aiLoading, computed, settings.summaryType, sym]);
+    if (allAB.length > 0) setAiInsight({ ...activeInsights, abTests: allAB.slice(abRerollTick % allAB.length).concat(allAB.slice(0, abRerollTick % allAB.length)) });
+  }, [abRerollTick, activeInsights, aiLoading, computed, settings.summaryType, sym, triggerAIFetch]);
 
   const copySummary = useCallback(() => {
     if (!activeInsights) return;
