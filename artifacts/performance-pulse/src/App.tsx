@@ -521,6 +521,7 @@ function buildInsightPrompt(
   kpis: KPIs,
   segments: SegmentRow[],
   patterns: Pattern[],
+  excludedABTests: ABTest[],
   summaryType: "manager" | "specialist",
   sym: string,
   score: number,
@@ -545,6 +546,10 @@ function buildInsightPrompt(
   const summaryInstruction = summaryType === "manager"
     ? `Write as if briefing a Head of Marketing who has 3 minutes. No KPI acronyms unless explained. Focus on: financial risk, scaling decisions, what to do today. Use plain business language.`
     : `Write for a performance marketer who will act on this immediately. Include specific KPI values, what threshold they should be at, which segments to prioritise, and exactly what to test or change.`;
+
+  const excludedTests = excludedABTests.length > 0
+    ? excludedABTests.map(t => `- ${t.test}${t.where ? ` | ${t.where}` : ""}`).join("\n")
+    : "- None";
 
   const userPrompt = [
     `PORTFOLIO OVERVIEW`,
@@ -579,7 +584,10 @@ function buildInsightPrompt(
     `1. LIKELY CAUSES: Diagnose WHY each failing campaign is failing using correct marketing logic. For campaigns where ROAS is below 1.0x: the revenue generated does not cover the cost spent — state it as "for every ${sym}1 spent, only ${sym}X is returned." For campaigns where CPA is high: ALWAYS calculate revenue per conversion = total campaign revenue / total campaign conversions. If CPA exceeds that figure, each conversion costs more than it returns — say so explicitly. If CPA is lower than revenue per conversion, the issue is margin or profit share, not revenue itself. NEVER say "revenue per conversion is below CPA" unless it is numerically true for that campaign. Express root cause as one of: (a) CPCs too high relative to conversion value, (b) CVR too low to justify current bids, (c) revenue per conversion does not support current CPA at this margin level, (d) traffic intent mismatch. Use only the actual numbers from the specific campaign. Never mix portfolio averages into campaign-level diagnoses.`,
     `2. EXECUTIVE SUMMARY: Write 2-3 sentences as a narrative — not a list of stats or a stat card. Name the single worst-performing campaign, state its most broken KPI, quantify the financial consequence (total loss or wasted spend in the currency shown), and state the consequence of inaction.`,
     `3. RECOMMENDED ACTIONS: Name each campaign exactly once. Data has already been aggregated by market + campaign — do not split by device.`,
-    `4. SUGGESTED AB TESTS: Generate 4-6 specific A/B test suggestions directly connected to detected problems in the data. Rules: each test must reference a specific campaign, market, or funnel step — no generic tests. For low CVR: test landing page relevance, trust signals, mobile UX, checkout flow. For high CPA with acceptable CVR: test bid strategy, audience refinement, or dayparting. For ROAS below 1.0x: test increasing revenue per conversion (upsell, add-ons, higher-value destinations) or reducing CPC (quality score, match type). Tailor tests to the funnel step in the data (Checkout: payment friction / trust; Options: benefit framing / social proof; Upgrade: value comparison / fewer tiers; Search Results: offer card clarity / sort logic). Format EACH test on three separate lines exactly as:\nTEST: [what you are testing]\nWHERE: [campaign name, market, or funnel step]\nHYPOTHESIS: [if we do X, the metric will improve because Y]`,
+    `4. SUGGESTED AB TESTS: Generate 4-6 specific A/B test suggestions directly connected to detected problems in the data. Rules: each test must reference a specific campaign, market, or funnel step — no generic tests. For low CVR: test landing page relevance, trust signals, mobile UX, checkout flow. For high CPA with acceptable CVR: test bid strategy, audience refinement, or dayparting. For ROAS below 1.0x: test increasing revenue per conversion (upsell, add-ons, higher-value destinations) or reducing CPC (quality score, match type). Tailor tests to the funnel step in the data (Checkout: payment friction / trust; Options: benefit framing / social proof; Upgrade: value comparison / fewer tiers; Search Results: offer card clarity / sort logic). Avoid repeating any prior tests listed below. Format EACH test on three separate lines exactly as:\nTEST: [what you are testing]\nWHERE: [campaign name, market, or funnel step]\nHYPOTHESIS: [if we do X, the metric will improve because Y]`,
+    ``,
+    `PREVIOUS A/B TESTS ALREADY USED — DO NOT REPEAT THESE IDEAS:`,
+    excludedTests,
   ].join("\n");
 
   return { systemPrompt: SYSTEM_PROMPT, userPrompt };
@@ -1024,6 +1032,7 @@ export default function App() {
   const [aiLoading, setAiLoading]   = useState(false);
   const [aiMode, setAiMode]         = useState<"ai" | "offline" | "idle">("idle");
   const [isAiGenerated, setIsAiGenerated] = useState<boolean | null>(null);
+  const [usedABTests, setUsedABTests] = useState<ABTest[]>([]);
   const [filterJustCleared, setFilterJustCleared] = useState(false);
   const lastFetchKey = useRef("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1177,12 +1186,12 @@ export default function App() {
   // The "active" insight is either the AI response or the simulated fallback
   const activeInsights: InsightSections | undefined = aiInsight ?? insights;
 
-  const triggerAIFetch = useCallback(async (kpis: KPIs, segments: SegmentRow[], overallScore: number, summaryType: "manager" | "specialist") => {
+  const triggerAIFetch = useCallback(async (kpis: KPIs, segments: SegmentRow[], overallScore: number, summaryType: "manager" | "specialist", excludedABTests: ABTest[] = []) => {
     setAiLoading(true);
     setAiInsight(null);
     setIsAiGenerated(null);
     const patterns = detectPatterns(kpis);
-    const { systemPrompt, userPrompt } = buildInsightPrompt(kpis, segments, patterns, summaryType, sym, overallScore);
+    const { systemPrompt, userPrompt } = buildInsightPrompt(kpis, segments, patterns, excludedABTests, summaryType, sym, overallScore);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 40000);
     try {
@@ -1196,7 +1205,9 @@ export default function App() {
       if (!res.ok) throw new Error(`api-${res.status}`);
       const json = await res.json() as { text?: string };
       if (!json.text) throw new Error("empty");
-      setAiInsight(parseAIResponse(json.text));
+      const parsed = parseAIResponse(json.text);
+      setAiInsight(parsed);
+      if (excludedABTests.length > 0) setUsedABTests(prev => [...prev, ...excludedABTests]);
       setAiMode("ai");
       setIsAiGenerated(true);
     } catch {
