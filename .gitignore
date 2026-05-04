@@ -47,3 +47,14 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# environment variables / secrets
+.env
+.env.*
+!.env.example
+
+# build output
+build
+
+# pnpm
+.pnpm-store
